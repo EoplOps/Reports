@@ -21,7 +21,7 @@ window.APP_CONFIG={
  const showGate=(msg)=>{if(!gate.isConnected)document.body.appendChild(gate);gate.hidden=false;if(msg)gate.querySelector('#gerr').textContent=msg};
  let sb=null,session=null,profile=null,resolveReady,ready=new Promise(r=>resolveReady=r);
  const configured=cfg.SUPABASE_URL&&!/PASTE_/.test(cfg.SUPABASE_URL)&&cfg.SUPABASE_KEY&&!/PASTE_/.test(cfg.SUPABASE_KEY);
-const loginName=v=>{v=String(v||'').trim().toLowerCase();return v.indexOf('@')>-1?v:v+'@eopl-dispatch.example.com'};
+const loginName=v=>{v=String(v||'').trim().toLowerCase();return v.indexOf('@')>-1?v:v+'@eopl-disops.com'};
  const mkErr=e=>{const m=(e&&e.message)||'';return {code:(e&&(e.code==='42501'||/row-level security|permission denied/i.test(m)))?'invalid_argument':(e&&e.code)||'error',message:m}};
  const C={};/* collection cache */
  const coll=c=>C[c]||(C[c]={rows:new Map(),subs:new Set(),loaded:false,t:null,loading:null});
