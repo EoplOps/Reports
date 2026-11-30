@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{color-scheme:light;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Euro Oil Dispatch Records</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+/* ===== Supabase connection: the only part you edit ===== */
+window.APP_CONFIG={
+  SUPABASE_URL:'https://yipvmqipgkoxuuccsywt.supabase.co',
+  SUPABASE_KEY:'sb_publishable__QPuHCpYEovmuCwP4uN-6g_7WbE8xnG'
+};
+/* ===== Everything below connects the app to Supabase. No need to change it. ===== */
+(function(){
+ const cfg=window.APP_CONFIG,rank={viewer:1,contributor:2,editor:3,owner:4};
+ const el=(h)=>{const d=document.createElement('div');d.innerHTML=h;return d.firstElementChild};
+ const gate=el('<div id="gate" style="position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg,#ecf0ee)"><form id="gform" style="width:min(380px,100%);background:var(--sf,#fff);border:1px solid var(--bd,#d3dcd9);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:12px;font-family:Inter,system-ui,sans-serif;color:var(--ink,#13201e)"><h1 style="margin:0;font:600 20px/1.2 \'Space Grotesk\',Inter,sans-serif">Euro Oil Dispatch Records</h1><p style="margin:0;font-size:13px;color:var(--mu,#566764)">Sign in with the email and password your administrator gave you.</p><label style="font-size:12px;font-weight:600">Email<input id="gem" type="email" autocomplete="username" required style="display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--bd,#d3dcd9);border-radius:9px;font:inherit;background:var(--sf2,#f4f7f6);color:inherit"></label><label style="font-size:12px;font-weight:600">Password<input id="gpw" type="password" autocomplete="current-password" required style="display:block;width:100%;margin-top:4px;padding:10px;border:1px solid var(--bd,#d3dcd9);border-radius:9px;font:inherit;background:var(--sf2,#f4f7f6);color:inherit"></label><div id="gerr" role="alert" style="min-height:18px;font-size:12.5px;color:var(--bad,#b3261e)"></div><button id="gbtn" type="submit" style="padding:11px;border:0;border-radius:9px;background:var(--ac,#0d6b66);color:var(--acx,#fff);font:600 14px Inter,system-ui,sans-serif;cursor:pointer">Sign In</button><p style="margin:0;font-size:12px;color:var(--mu,#566764)">Forgot your password? Ask your administrator to reset it.</p></form></div>');
+ const showGate=(msg)=>{if(!gate.isConnected)document.body.appendChild(gate);gate.hidden=false;if(msg)gate.querySelector('#gerr').textContent=msg};
+ let sb=null,session=null,profile=null,resolveReady,ready=new Promise(r=>resolveReady=r);
+ const configured=cfg.SUPABASE_URL&&!/PASTE_/.test(cfg.SUPABASE_URL)&&cfg.SUPABASE_KEY&&!/PASTE_/.test(cfg.SUPABASE_KEY);
+ const mkErr=e=>{const m=(e&&e.message)||'';return {code:(e&&(e.code==='42501'||/row-level security|permission denied/i.test(m)))?'invalid_argument':(e&&e.code)||'error',message:m}};
+ const C={};/* collection cache */
+ const coll=c=>C[c]||(C[c]={rows:new Map(),subs:new Set(),loaded:false,t:null,loading:null});
+ async function fetchAll(c){let all=[],from=0;for(;;){const {data,error}=await sb.from('records').select('id,data').eq('collection',c).order('id').range(from,from+999);if(error)throw error;all=all.concat(data);if(data.length<1000)break;from+=1000}return all}
+ const snapOf=c=>({docs:[...coll(c).rows].map(([id,d])=>({id,data:()=>JSON.parse(JSON.stringify(d))}))});
+ const emit=c=>{const k=coll(c);k.subs.forEach(s=>{try{s.cb(s.doc?{exists:k.rows.has(s.doc),data:()=>k.rows.get(s.doc)}:snapOf(c))}catch(e){console.error(e)}})};
+ const emitErr=(c,e)=>coll(c).subs.forEach(s=>{if(s.err)try{s.err(mkErr(e))}catch(x){}});
+ async function load(c){const k=coll(c);if(k.loading)return k.loading;k.loading=(async()=>{try{const rows=await fetchAll(c);k.rows=new Map(rows.map(r=>[r.id,r.data]));k.loaded=true;emit(c)}catch(e){emitErr(c,e)}finally{k.loading=null}})();return k.loading}
+ const later=c=>{const k=coll(c);clearTimeout(k.t);k.t=setTimeout(()=>load(c),250)};
+ function startRealtime(){
+  sb.channel('records-live').on('postgres_changes',{event:'*',schema:'public',table:'records'},p=>{const c=(p.new&&p.new.collection)||(p.old&&p.old.collection);if(c&&C[c]&&C[c].subs.size)later(c)}).subscribe();
+  setInterval(()=>{if(document.visibilityState==='visible')Object.keys(C).forEach(c=>{if(C[c].subs.size)load(c)})},60000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')Object.keys(C).forEach(c=>{if(C[c].subs.size)load(c)})})}
+ const newId=()=>{const a=new Uint8Array(10);crypto.getRandomValues(a);return [...a].map(b=>b.toString(36).padStart(2,'0')).join('').slice(0,20)};
+ function docRef(c,id){return {id,
+  set:async d=>{const {error}=await sb.from('records').upsert({collection:c,id,data:JSON.parse(JSON.stringify(d))});if(error)throw mkErr(error);const k=coll(c);k.rows.set(id,JSON.parse(JSON.stringify(d)));emit(c)},
+  update:async d=>{const k=coll(c),cur=k.rows.get(id)||{};await docRef(c,id).set(Object.assign({},cur,d))},
+  delete:async()=>{const {data,error}=await sb.from('records').delete().eq('collection',c).eq('id',id).select('id');if(error)throw mkErr(error);if(!data||!data.length){if(coll(c).rows.has(id))throw {code:'invalid_argument',message:'Not allowed'}}coll(c).rows.delete(id);emit(c)},
+  get:async()=>{const {data,error}=await sb.from('records').select('data').eq('collection',c).eq('id',id).maybeSingle();if(error)throw mkErr(error);return {exists:!!data,data:()=>data&&data.data}},
+  onSnapshot:(cb,err)=>{const k=coll(c),s={cb,err,doc:id};k.subs.add(s);if(k.loaded)setTimeout(()=>{try{cb({exists:k.rows.has(id),data:()=>k.rows.get(id)})}catch(e){}},0);else load(c);return ()=>k.subs.delete(s)}}}
+ const db={collection:c=>({doc:id=>docRef(c,id||newId()),
+   onSnapshot:(cb,err)=>{const k=coll(c),s={cb,err};k.subs.add(s);if(k.loaded)setTimeout(()=>{try{cb(snapOf(c))}catch(e){}},0);else load(c);return ()=>k.subs.delete(s)}}),
+  doc:p=>{const i=p.indexOf('/');return docRef(p.slice(0,i),p.slice(i+1))}};
+ const U={
+  me:async()=>({id:profile.id,name:profile.name||profile.email,avatarUrl:'',isOwner:profile.role==='owner',canEdit:rank[profile.role]>=3}),
+  can:async()=>rank[profile.role]>=2,
+  profiles:async ids=>{const out={};const {data}=await sb.from('profiles').select('id,name,email').in('id',ids);(data||[]).forEach(p=>out[p.id]={name:p.name||p.email,avatarUrl:''});return out}};
+ const DL={save:async({filename,data})=>{const b=new Blob([data],{type:/\.pdf$/i.test(filename)?'application/pdf':'application/octet-stream'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}};
+ document.addEventListener('click',e=>{if(e.target&&e.target.id==='so')window.__signOut()});
+ window.__signOut=async()=>{try{await sb.auth.signOut()}catch(e){}location.reload()};
+ async function enter(s){session=s;const {data,error}=await sb.from('profiles').select('id,name,email,role').eq('id',s.user.id).maybeSingle();
+  if(error||!data){await sb.auth.signOut();showGate('Your account has no access yet. Ask your administrator.');return false}
+  profile=data;gate.hidden=true;startRealtime();resolveReady();return true}
+ async function boot(){
+  if(!configured){showGate('This app is not connected yet. The administrator must add the Supabase project URL and key at the top of index.html.');gate.querySelector('#gbtn').disabled=true;return}
+  if(!window.supabase){showGate('Could not load the sign-in service. Check your internet connection and reload.');return}
+  sb=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_KEY);
+  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&session){location.reload()}});
+  const {data}=await sb.auth.getSession();
+  if(data&&data.session){if(await enter(data.session))return}
+  showGate();
+  gate.querySelector('#gform').addEventListener('submit',async e=>{e.preventDefault();const b=gate.querySelector('#gbtn'),er=gate.querySelector('#gerr');er.textContent='';b.disabled=true;b.textContent='Signing in…';
+   const {data,error}=await sb.auth.signInWithPassword({email:gate.querySelector('#gem').value.trim(),password:gate.querySelector('#gpw').value});
+   if(error){er.textContent=/invalid/i.test(error.message)?'Wrong email or password.':error.message;b.disabled=false;b.textContent='Sign In';return}
+   await enter(data.session);b.disabled=false;b.textContent='Sign In'})}
+ window.claude={use:async n=>{await ready;return n==='db'?db:n==='user'?U:n==='downloads'?DL:null}};
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+})();
+
+</script>
+<style>
+/* Layout: sticky header, summary band, filter row, day-grouped cards (or compact table), slide-in entry drawer.
+   Palette: petroleum teal accent, amber for diesel (HSD), blue for petrol (PMG), red/green only for shortage state. */
+:root{--bg:#ecf0ee;--sf:#ffffff;--sf2:#f4f7f6;--ink:#13201e;--mu:#566764;--bd:#d3dcd9;--ac:#0d6b66;--acx:#ffffff;--acs:#dcefec;--hsd:#9a5f00;--hsds:#fbeed3;--pmg:#1b5fae;--pmgs:#dde9f8;--good:#17703d;--goods:#dff3e6;--bad:#b3261e;--bads:#fbe2df;--cal:#e7f1ef;--sh:0 1px 2px rgba(12,32,29,.07),0 6px 18px rgba(12,32,29,.07);--scrim:rgba(8,20,18,.45);--hd:'Space Grotesk',Inter,system-ui,sans-serif;--tx:Inter,system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1413;--sf:#151e1d;--sf2:#1a2625;--ink:#e3ebe9;--mu:#92a4a1;--bd:#283634;--ac:#52c4ba;--acx:#06211f;--acs:#16302e;--hsd:#e8b252;--hsds:#352a10;--pmg:#86b6f0;--pmgs:#142638;--good:#62d192;--goods:#12301f;--bad:#ff948b;--bads:#3b1b19;--cal:#192a28;--sh:0 1px 2px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.35);--scrim:rgba(0,0,0,.6);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1413;--sf:#151e1d;--sf2:#1a2625;--ink:#e3ebe9;--mu:#92a4a1;--bd:#283634;--ac:#52c4ba;--acx:#06211f;--acs:#16302e;--hsd:#e8b252;--hsds:#352a10;--pmg:#86b6f0;--pmgs:#142638;--good:#62d192;--goods:#12301f;--bad:#ff948b;--bads:#3b1b19;--cal:#192a28;--sh:0 1px 2px rgba(0,0,0,.5),0 6px 18px rgba(0,0,0,.35);--scrim:rgba(0,0,0,.6);color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--tx);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 32px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:30}
+.app{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 0}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--ac);color:var(--acx);display:grid;place-items:center;flex:none}
+.brand h1{font:700 17px/1.1 var(--hd);margin:0;letter-spacing:-.01em}
+.brand p{margin:2px 0 0;font-size:12px;color:var(--mu)}
+.tabs{min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none;display:flex;background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:3px;gap:2px}
+.tab{flex:none;border:0;background:none;padding:7px 14px;border-radius:7px;color:var(--mu);font-weight:500;white-space:nowrap}
+.tab.on{background:var(--ac);color:var(--acx)}
+.sp{flex:1}
+.who{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.who img{width:20px;height:20px;border-radius:50%;flex:none;background:var(--acs)}
+.who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me{display:flex;align-items:center;gap:8px;background:var(--sf);border:1px solid var(--bd);border-radius:999px;padding:3px 10px 3px 4px;max-width:220px}
+.me img{width:26px;height:26px;border-radius:50%;background:var(--acs)}
+.role{font-size:11px;font-weight:600;color:var(--ac);background:var(--acs);border-radius:999px;padding:1px 8px;white-space:nowrap}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mu)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mu)}
+.live.ok .dot{background:var(--good)}
+.live.bad .dot{background:var(--bad)}
+.b{border:1px solid var(--bd);background:var(--sf);border-radius:9px;padding:8px 13px;font-weight:500}
+.b:hover{border-color:var(--ac)}
+.b.p{background:var(--ac);border-color:var(--ac);color:var(--acx);font-weight:600}
+.b.dg{color:var(--bad)}
+.b[disabled]{opacity:.5;cursor:default}
+.ban{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;background:var(--acs);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.ban[hidden]{display:none}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--bd);border:1px solid var(--bd);border-radius:14px;overflow:hidden}
+.stat{background:var(--sf);padding:12px 16px;min-width:0}
+.sl{font-size:12px;color:var(--mu)}
+.sn{font:600 26px/1.2 var(--hd);font-variant-numeric:tabular-nums;letter-spacing:-.02em;overflow-wrap:anywhere}
+.sn small{font:500 13px var(--tx);color:var(--mu);margin-left:4px}
+.ss{font-size:12px;color:var(--mu);min-height:17px}
+.neg{color:var(--bad)}.pos{color:var(--good)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 0 10px}
+.srch{position:relative;flex:1 1 220px;max-width:340px}
+.srch svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--mu)}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--sf);min-width:0}
+.srch input{padding-left:32px;border-radius:9px}
+.seg{display:inline-flex;background:var(--sf);border:1px solid var(--bd);border-radius:9px;padding:2px;gap:2px}
+.seg button{border:0;background:none;padding:5px 11px;border-radius:7px;color:var(--mu);font-size:13px}
+.seg button.on{background:var(--acs);color:var(--ac);font-weight:600}
+.tools select{width:auto}
+.menu{position:relative}
+.pop{position:absolute;right:0;top:calc(100% + 6px);background:var(--sf);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--sh);padding:5px;min-width:210px;z-index:25}
+.pop[hidden]{display:none}
+.pop button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:7px}
+.pop button:hover{background:var(--sf2)}
+.cnt{font-size:12px;color:var(--mu);margin-left:auto}
+.day{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:20px 0 8px}
+.day h2{font:600 15px var(--hd);margin:0}
+.day span{font-size:12px;color:var(--mu)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(285px,1fr));gap:12px}
+.card{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:14px;min-width:0;cursor:pointer;display:flex;flex-direction:column;gap:8px;transition:transform .15s,box-shadow .15s,border-color .15s;animation:rise .35s both;animation-delay:calc(var(--i,0)*22ms)}
+.card:hover{transform:translateY(-2px);box-shadow:var(--sh);border-color:var(--ac)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.ct{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pill{font-size:11px;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--sf2);color:var(--mu);white-space:nowrap}
+.pill.hsd{background:var(--hsds);color:var(--hsd)}.pill.pmg{background:var(--pmgs);color:var(--pmg)}
+.pill.bad{background:var(--bads);color:var(--bad)}.pill.good{background:var(--goods);color:var(--good)}
+.mono{font:500 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mu)}
+.card h3{font:600 15px/1.25 var(--hd);margin:0;overflow-wrap:anywhere}
+.sub{font-size:12px;color:var(--mu);overflow-wrap:anywhere}
+.q{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px}
+.q b{font:600 21px var(--hd);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.q i{font-style:normal;font-size:12px;color:var(--mu)}
+.q .ar{color:var(--mu);margin:0 2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two div{background:var(--sf2);border-radius:8px;padding:7px 9px;min-width:0}
+.two b{display:block;font:600 16px var(--hd);font-variant-numeric:tabular-nums}
+.two i{font-style:normal;font-size:11px;color:var(--mu)}
+.meta{font-size:12px;color:var(--mu);display:flex;flex-wrap:wrap;gap:2px 10px}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--mu);border-top:1px solid var(--bd);padding-top:8px;margin-top:auto}
+.tw{overflow-x:auto;border:1px solid var(--bd);border-radius:12px;background:var(--sf)}
+table{border-collapse:collapse;width:100%;min-width:760px}
+th{font-size:12px;font-weight:600;color:var(--mu);text-align:left;padding:10px 12px;background:var(--sf2);white-space:nowrap}
+td{padding:9px 12px;border-top:1px solid var(--bd);white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--sf2)}
+.r{text-align:right;font-variant-numeric:tabular-nums}
+.empty{background:var(--sf);border:1px dashed var(--bd);border-radius:14px;padding:44px 20px;text-align:center;color:var(--mu)}
+.empty h2{font:600 18px var(--hd);color:var(--ink);margin:0 0 6px}
+.empty .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.sk{height:150px;border-radius:12px;background:linear-gradient(90deg,var(--sf) 25%,var(--sf2) 50%,var(--sf) 75%);background-size:200% 100%;animation:sh 1.3s infinite linear;border:1px solid var(--bd)}
+@keyframes sh{to{background-position:-200% 0}}
+.more{display:block;margin:18px auto 0}
+.sc{position:fixed;inset:0;background:var(--scrim);opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;z-index:40}
+.sc.on{opacity:1;visibility:visible}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}.acts .sm,td .sm{border:1px solid var(--bd);background:var(--sf);border-radius:8px;padding:5px 11px;font-size:12px;font-weight:500;color:var(--ink);cursor:pointer}.acts .sm:hover,td .sm:hover{border-color:var(--ac);color:var(--ac)}.sm.dg{color:var(--bad)}td.ac2{white-space:nowrap}td.ac2 .acts{margin:0;flex-wrap:nowrap}
+.mv{position:fixed;inset:0;z-index:80;background:var(--bg);display:flex;flex-direction:column}.mv[hidden]{display:none}
+.mvh{display:flex;align-items:center;gap:10px;padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));padding-top:max(10px,env(safe-area-inset-top,0px));background:var(--sf);border-bottom:1px solid var(--bd)}
+.mvh h2{font:600 15px/1.25 var(--hd);margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mvb{flex:1;overflow:auto;padding:16px 12px 40px;display:flex;flex-direction:column;align-items:center;gap:16px;background:var(--sf2)}
+.mpw{position:relative;flex:none;box-shadow:0 2px 14px rgba(0,0,0,.22);background:#fff}.mpw>.mpg{transform-origin:0 0}
+.mpg{position:relative;width:595.28px;height:841.89px;background:#fff;color:#000;font-family:"Times New Roman",Times,"Liberation Serif",serif;overflow:hidden}
+.mpg .mr{position:absolute;border:.7px solid #000;box-sizing:border-box}.mpg .mi{position:absolute;object-fit:fill}.mpg .mt{position:absolute;font-weight:400;white-space:nowrap;overflow:hidden;box-sizing:border-box;color:#000}.mpg .mt.bd{font-weight:700}.mpg .mt.it{font-style:italic}
+body.mvon{overflow:hidden}
+.dr{position:fixed;top:0;right:0;bottom:0;width:min(680px,100%);background:var(--bg);z-index:50;display:flex;flex-direction:column;transform:translateX(100%);visibility:hidden;transition:transform .25s ease,visibility .25s;padding-top:env(safe-area-inset-top,0px);box-shadow:var(--sh)}
+.dr.on{transform:none;visibility:visible}
+.dh{display:flex;align-items:flex-start;gap:10px;padding:14px max(16px,env(safe-area-inset-right,0px)) 10px 16px;border-bottom:1px solid var(--bd);background:var(--sf)}
+.dh h2{font:600 18px var(--hd);margin:0}
+.dh p{margin:2px 0 0;font-size:12px;color:var(--mu)}
+.x{margin-left:auto;border:0;background:var(--sf2);border-radius:8px;width:34px;height:34px;font-size:18px;line-height:1}
+.db{flex:1;overflow-y:auto;padding:6px max(16px,env(safe-area-inset-right,0px)) 16px 16px}
+.fs{background:var(--sf);border:1px solid var(--bd);border-radius:12px;padding:12px 14px 14px;margin-top:12px}
+.fs h4{margin:0 0 10px;font:600 13px var(--hd);color:var(--ac)}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--mu);margin-bottom:3px}
+input.calc{background:var(--cal);border-style:dashed;font-variant-numeric:tabular-nums}
+.rw{display:flex;gap:6px}
+.df{display:flex;gap:8px;justify-content:flex-end;align-items:center;padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) 16px;border-top:1px solid var(--bd);background:var(--sf)}
+.audit{font-size:12px;color:var(--mu);display:flex;flex-direction:column;gap:4px;margin-top:12px}
+.audit .who{color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:9px 15px;border-radius:9px;z-index:60;max-width:90vw}
+#toast[hidden]{display:none}
+.wide{grid-column:1/-1}
+.acw{position:relative}
+.ac{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--sf);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--sh);padding:4px;z-index:8;max-height:300px;overflow-y:auto}
+.ac[hidden]{display:none}
+.opt{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 10px;border-radius:7px;cursor:pointer}
+.opt.on,.opt:hover{background:var(--acs)}
+.opt .nm1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.opt .oc{font:500 12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mu);white-space:nowrap}
+.ta{min-height:220px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+.hint{font-size:12px;color:var(--mu);margin:0 0 8px}
+.ar2{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.locg{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.locg .b{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.locchip{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--ac);background:var(--acs);border-radius:999px;padding:5px 11px}.locchip.none{color:var(--mu);background:var(--sf2)}
+.prow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--bd)}.prow:first-of-type{border-top:0}.prow .who{flex:1;min-width:0}.prow select{width:170px;flex:none}.prow.un select{border-color:var(--hsd)}
+.dlist{display:flex;flex-direction:column;gap:3px;font-size:12.5px}.dlist div{display:flex;justify-content:space-between;gap:10px;min-width:0}.dlist span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dlist b{font:600 12.5px var(--tx);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dhd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.dhd h4{margin:0}
+.ltw{overflow-x:auto;margin-top:12px}.lt{min-width:440px;display:flex;flex-direction:column;gap:6px}
+.lth,.ltr{display:grid;grid-template-columns:64px minmax(78px,1fr) repeat(3,minmax(84px,1fr));gap:6px;align-items:center}
+.lth span{font-size:12px;color:var(--mu)}.cn{font:600 13px var(--hd);color:var(--mu);text-align:center}
+.ltr.lk{opacity:.4}.ltr.lk .cn::after{content:' ·';}
+.dtot{margin-top:10px;text-align:right;font-size:12px;color:var(--mu)}.dtot b{font:600 15px var(--hd);color:var(--ink);font-variant-numeric:tabular-nums}
+.dfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px;color:var(--mu)}.dfoot b{font:600 16px var(--hd);color:var(--ink);font-variant-numeric:tabular-nums}
+@media (max-width:560px){.me .nm{display:none}.cnt{margin-left:0;width:100%}.sn{font-size:22px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+
+<div class="app">
+ <header class="top">
+  <div class="brand"><div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5c3.4 4.2 6 7.4 6 11a6 6 0 0 1-12 0c0-3.6 2.6-6.8 6-11z"/></svg></div><div><h1>Euro Oil Dispatch</h1><p>Gatti depot records</p></div></div>
+  <nav class="tabs" aria-label="Records"><button class="tab on" data-t="master" type="button">Daily Dispatch</button><button class="tab" data-t="ogra" type="button">OGRA Reporting</button><button class="tab" data-t="dn" type="button">Manual Delivery Note</button></nav>
+  <span class="sp"></span>
+  <span class="live" id="live"><span class="dot"></span><span id="livet">Connecting</span></span>
+  <span class="locchip" id="loc" hidden></span>
+  <div class="me" id="me" hidden><img id="meimg" alt=""><span class="nm" id="menm"></span><span class="role" id="role"></span></div>
+ </header>
+ <div class="ban" id="ban" hidden></div>
+ <section class="stats" id="stats" aria-live="polite"></section>
+ <div class="tools">
+  <div class="srch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search customer, lorry, driver, receipt…" aria-label="Search records"></div>
+  <span id="chips" style="display:contents"></span>
+  <select id="mon" aria-label="Month"></select>
+  <span class="seg" id="vw"><button type="button" data-v="cards" class="on">Cards</button><button type="button" data-v="table">Table</button></span>
+  <span class="cnt" id="cnt"></span>
+  <button class="b p" id="add" type="button">+ New Entry</button>
+  <div class="menu"><button class="b" id="mm" type="button" aria-haspopup="true" aria-label="More actions">⋯</button>
+   <div class="pop" id="pop" hidden><button type="button" id="team">Team and Locations</button><button type="button" id="lst">Customer and Location Lists</button><button type="button" id="imp">Import From Excel</button><button type="button" id="exp">Export To Excel</button><button type="button" id="so">Sign Out</button></div></div>
+  <input type="file" id="file" accept=".xlsx,.xls" hidden>
+ </div>
+ <main id="content"></main>
+</div>
+<div class="sc" id="sc"></div>
+<aside class="dr" id="dr" aria-label="Entry details"></aside>
+<div class="mv" id="mv" hidden role="dialog" aria-label="Delivery note preview"><div class="mvh"><button type="button" class="b" data-mv="close">Close</button><h2 id="mvt"></h2><button type="button" class="b p" id="mvp" data-mv="print" title="Saves an A4 PDF you can print">Print</button></div><div class="mvb" id="mvb"></div></div>
+<div id="toast" hidden role="status"></div>
+
+<script>
+(function(){
+'use strict';
+const WHS=["SWL-03", "CPI-06", "Machike-07", "MHK-08", "Sihala-09", "GATTI-10", "VHR-11", "ZYCO-KMR-116", "PMC-138", "Cnergyico-22", "NRL-29", "MehmoodKot-57", "EO-Al-Rahim KMR-65", "EO-HTL Port MBQ-66", "PRL-77", "PRL-90"];
+const getSup=()=>S.supDoc?S.sup:WHS;
+const BP=[["ADEEL CNG", "R-00090", "District Sahiwal"], ["AFZAL HAMDANI FS", "R00270", "NEAR SUNNI PULL,RAHIM YAR KHAN"], ["AHMAD F.S", "R-00091", "Sargodha"], ["AHMAD F.S", "SR-00091", "Sargodha"], ["AHMAD-2 FILLING STATION", "R-00126", "At Mouza/Mahal Sohawa Dalwana Sargoda Gujrat Road Tehsil & District Mandi Bahauddin"], ["AHMAD-2 FILLING STATION", "SR-00126", "At Mouza/Mahal Sohawa Dalwana Sargoda Gujrat Road Tehsil & District Mandi Bahauddin"], ["AKBAR FILLING STATION", "R-00227", "Tehsil Dinna,District Jehlum"], ["Akbar Filling Station", "SR-00227", "Tehsil Dinna,District Jehlum"], ["AL AKBAR PETROLEUM", "R-00134", "Tehsil Jalalpur Pir wala Multan"], ["AL AKBAR PETROLEUM", "SR-00134", "Tehsil Jalalpur Pir wala Multan"], ["Al Fateh Filling Station", "R-00159", "From Daska Tehsil Daska & District Sialkot,Daska"], ["Al Fateh Filling Station", "SR-00159", "From Daska Tehsil Daska & District Sialkot,Daska"], ["AL HASSAN JASPAL", "SR-00182", "Al-Hassan Jaspal pet Moza Salam Tehsil Bhalwal & District Khushab"], ["AL HAYYAT FILLING STATION", "R-00240", "District Sargodha"], ["AL JANNAT JPJ PETROLEUM SERVICES", "R-00254", "Behalpur ,Gujrat"], ["AL JANNAT PETROLEUM", "R-00139", "Kalowal Morr, Ahmed Nager, Tehsil Lallian, District Chiniot."], ["AL RAZAQ-2 FILLING STATION", "R-00119", "Tehsil Gujar Khan, District Rawalpindi."], ["AL RAZAQ-2 Filling Station", "SR-00119", "Tehsil Gujar Khan, District Rawalpindi."], ["AL SHAFI FILLING STATION", "R-00193", "Daak Khana Khaas Chak No. 48/12/L Tehsil Chichawatni & district Sahiwal"], ["AL-AZIZ PETROLEUM", "R-00204", "Kotlakhpat Lahore"], ["AL-AZIZ PETROLEUM", "SR-00204", "Kotlakhpat Lahore"], ["AL-BURAQ F/S", "R-00167", "Rawalpindi"], ["AL-BURAQ F/S", "SR-00167", "Rawalpindi"], ["ALFALAH PETROLEUM", "R-00060", "Mouza/Mahal Dorana Langana Opposite Women University Multan Matital Road"], ["ALFALAH PETROLEUM", "SR-00060", "Mouza/Mahal Dorana Langana Opposite Women University Multan Matital Road"], ["AL-FAREED FS", "R-00042", "Tehsil & District Sahiwal"], ["AL-FAREED FS", "SR-00042", "Tehsil & District Sahiwal"], ["AL-FATIR PS", "R00256", "TESHIL PIRMAHAL & DISTRICT TOBA TEK SINGH"], ["AL-HASEEB PETROELUM SERIVCE", "R-00088", "Tehsil Ahmed Pur Sial District Jhang"], ["AL-HASEEB PETROELUM SERIVCE", "SR-00088", "Tehsil Ahmed Pur Sial District Jhang"], ["ALI PETROLEUM & CNG SERVICE STATION", "R-00249", ""], ["ALI PETROLEUM SERVICE", "R-00241", "Section ,Tehsil Bahawalpur Saddar"], ["ALI PETROLEUM SERVICE", "SR-00241", "Section ,Tehsil Bahawalpur Saddar"], ["AL-MADINA PS", "R-00152", "Tehsil & District Nankana Sahib"], ["Al-Madina PS", "SR-00152", "Tehsil & District Nankana Sahib"], ["AL-MUSTAFA CNG F/S", "R-00004", "Rawalpindi"], ["AL-NAFAY FILLING STATION", "SR-00230", "Tehsil Gujranwala,District Gujranwala"], ["AL-NOOR FILLING STATION", "R-00093", "Pakpattan"], ["AL-NOOR FILLING STATION (FA)", "SR-00093", "Pakpattan"], ["AL-QADIR FILLING STATION", "R-00105", "Sahiwal"], ["AL-QADIR FILLING STATION", "SR-00105", "Sahiwal"], ["AL-QAYYUM-2 PS", "R-00176", "At Mouza/Mahal Chaudhary Allah Abad Road District Rahim Yar Khan"], ["AL-QAYYUM-2 PS", "SR-00176", "At Mouza/Mahal Chaudhary Allah Abad Road District Rahim Yar Khan"], ["AL-SAQIB FILLING STATION", "R-00224", ""], ["Al-Saqib Filling Station", "SR-00224", ""], ["AL-SUBHAN PETROLEUM", "R-00013", "Tehsil & District Mandibahauddin"], ["AL-SUBHAN PETROLEUM", "SR-00013", "Tehsil & District Mandibahauddin"], ["AM PETROLEUM SERVICES", "R-00231", "Tehsil Kot Radha Kishan, District Kasur"], ["AM Petroleum Services", "SR-00231", "Tehsil Kot Radha Kishan, District Kasur"], ["AQEEL PETROLEUM", "R-00102", "District Toba Tek Singh"], ["AQEEL PETROLEUM", "SR-00102", "District Toba Tek Singh"], ["ARBAAZ BROTHERS FILLING STATION", "R-00201", "Mouza Bhakkar Bar Tehsil Shahpur Near Lalo wala same District Sargodha"], ["ARBAAZ BROTHERS FILLING STATION", "SR-00201", "Mouza Bhakkar Bar Tehsil Shahpur Near Lalo wala same District Sargodha"], ["ASHRAF F/S", "R-00115", "Bhimber"], ["ASJAD PETROLEUM SERVICES", "R-00233", "Narrwala Road Tehsil & District Faisalabad"], ["ATTA AND SONS WASNAL", "R-00183", "Tehsil Shapur & District Sargodha"], ["ATTA AND SONS WASNAL", "SR-00183", "Tehsil Shapur & District Sargodha"], ["AWAN PETROLEUM", "R-00020", "At Mouza Khanpur B/W 19/20 Km On Chakwal-Sohawa Road Tehsil & District Chakwal"], ["AWAN PETROLEUM", "SR-00020", "At Mouza Khanpur B/W 19/20 Km On Chakwal-Sohawa Road Tehsil & District Chakwal"], ["AWAN-2 PETROLEUM", "R-00200", "Mouza/Mahal Botala, Located On Lahore-Sargodha-Mianwali Road, Tehsil Khushab, District Khushab"], ["AWAN-2 PETROLEUM", "SR-00200", "Mouza/Mahal Botala, Located On Lahore-Sargodha-Mianwali Road, Tehsil Khushab, District Khushab"], ["AZAAN FILLING STATION", "SR-00136", "Mouza/Mahal Thoha Bahadur, Located On Thoha Bahadur Bypass Road, Tehsil Chakwal"], ["AZEEM CNG FILLING STATION", "R-00147", "Near Pakarab Fertilizer Factory Multan"], ["AZIZ FATIMA FILLING STATION", "R-00112", "Khanpur"], ["Aziz Fatima Filling Station", "SR-00112", "Khanpur"], ["BABA MOLA PAK PETROLEUM", "R-00082", "Mouza Kotla Muhammad Zareef Khan, Jhang - Multan Road, Shorkot, District Jhang"], ["BABA MOLA PAK PETROLEUM", "SR-00082", "Mouza Kotla Muhammad Zareef Khan, Jhang - Multan Road, Shorkot, District Jhang"], ["Babar Hayat Filling Station", "R00280", "Tehsil Pindi Bhattain District Hafizabad"], ["BALOCH FILLING STATION", "R-00192", "Arzai Shahu Khan Sarhad Mouza , 93/D Road Sandhay Khan Tehsil & District Pakpattan"], ["BALOCH FILLING STATION", "SR-00192", "Arzai Shahu Khan Sarhad Mouza , 93/D Road Sandhay Khan Tehsil & District Pakpattan"], ["BARKAT FILLING STATION", "R-00198", "Mouza Fateh pur Arain on National Highway N-5(NBC) in b/w KM No.665+900 Rahim Yar Khan"], ["BARKAT FILLING STATION", "SR-00198", "Mouza Fateh pur Arain on National Highway N-5(NBC) in b/w KM No.665+900 Rahim Yar Khan"], ["BASHARAT PETROLEUM", "R-00157", "Chak No: 634 GB Tehsil Shorkot & District Jhang"], ["BASHARAT PETROLEUM", "SR-00157", "Chak No: 634 GB Tehsil Shorkot & District Jhang"], ["BISMILLAH FILLING STATION", "R-00065", "Kotsamaba"], ["Bismillah Filling Station", "SR-00065", "Kotsamaba"], ["CH.AHMAD PETROLEUM", "R-00195", "Mouza-Mahal Thathi Kalran Shahpur/Sargodha/Mianwali Road Tehsil Khushab District Khushab"], ["CH.AHMAD PETROLEUM", "SR-00195", "Mouza-Mahal Thathi Kalran Shahpur/Sargodha/Mianwali Road Tehsil Khushab District Khushab"], ["CHAUDHARY F/S", "SR-00145", "Toba Tek Singh"], ["CHAUDHARY F-S", "R-00145", "Toba Tek Singh"], ["CHAUDHARY TAYYAB P/S", "R-00021", "District Gujrat"], ["CHAUDHRY N-5 PETROLEUM SERVICE", "R-00069", "Tehsil Renala Khurd District Okara"], ["CHAUDHRY N-5 PETROLEUM SERVICE", "SR-00069", "Tehsil Renala Khurd District Okara"], ["COCO 1- POWER", "R-00161", "Tehsil & District Lahore"], ["EJAZ PETROLEUM", "R-00160", "Tehsil & District Nankana Sahib"], ["Ejaz Petroleum", "SR-00160", "Tehsil & District Nankana Sahib"], ["EURO-10", "R-00143", "Tehsil Raiwind Lahore"], ["EURO-15", "R-00137", "Lahore"], ["EURO-16", "R-00211", "Multan"], ["EURO-17", "R-00214", "Lahore"], ["EURO-18", "R-00209", "Badian Road, Tehsil & District Lahore"], ["EURO-19", "R-00205", "Faisalabad"], ["EURO-20", "R-00215", "Lahore"], ["EURO-21", "R-00243", "Dak Dakkhana Road,Rawalpindi"], ["EURO-22", "R-00235", ""], ["EURO-23", "R-00245", "main GT Road N-5 on North Bound Carriageway, Islamabad"], ["Euro-25 RJR", "R00259", "Lahore"], ["Euro-26 - A.I.R", "R00257", "Exit Ring Road Baghbanpura, Lahore"], ["EURO-27", "R00267", "ATTOCK ROAD KAMRA DIST ATTOCK"], ["EURO-29", "R00269", "BY PASS ROAD,GUJRANWALA"], ["Euro-30", "R00277", "at Mouza Raiwind Km No. 00 Raiwind Tehsil & District Lahore"], ["Euro-31", "R00281", "District SHEIKHUPURA"], ["EURO-32", "R00282", "GUJRANWALA,Pakistan"], ["EURO-5", "R-00170", "Tehsil & District Lahore"], ["EURO-6", "R-00194", "Mouza Dera Izzat on Bahawalpur City Ahmed pur East Road near Daewoo Bus Terminal in Km 1,2 from Baha"], ["EURO-7", "R-00129", "Judical Employees Cooperative Housing Society,On N-5 KM 1321-1322 (SBC), Gujranwala"], ["EURO-8", "R-00153", "TEHSIL MODEL TOWN & DISTRICT LAHORE."], ["EURO-9", "R-00035", "Lahore"], ["F & F Petroleum", "R00255", "Raiwind ,Lahore"], ["FRIENDS PS", "R-00045", "Chak #: 237, Jaranwala - Nankana Road District Faisalabad"], ["FRIENDS PS", "SR-00045", "Chak #: 237, Jaranwala - Nankana Road District Faisalabad"], ["FUEL TECH (PVT) LTD (SIALVI)", "R00262", "Tehsil & District Mandi Bahauddin"], ["Fuel Tech (Pvt) Ltd (Taimoor)", "SR-00172-N", "At Mouza/Mahal Malal, B/W Km no: 16/17 From Fateh Jang- 58/59 Km From Attock Fateh Jang-Pindi Gheb"], ["Fuel Tech PVT Limited -P", "R-00138", ""], ["FUEL TECH PVT LTD (FIVE STAR)", "R-00217", "Near Liberty Round About,Gulberg, Lahore"], ["Fuel Tech Pvt Ltd (Five Star)", "SR-00217", "Near Liberty Round About,Gulberg, Lahore"], ["GHANI PETROLEUM", "R-00225", "DIST VEHARI -BURAWALA"], ["Ghani Petroleum", "SR-00225", "DIST VEHARI -BURAWALA"], ["GOLRA SHARIF FILLING STATION", "R-00162", "Shahpur"], ["GOLRA SHARIF FILLING STATION-3", "SR-00162-3", "Shahpur"], ["GONDAL FILLING STATION", "R-00103", "BHERA"], ["Gondal Filling Station", "SR-00103", "BHERA"], ["GULBERG FILLING STATION", "R00266", "Tehsil Model Town, District Lahore"], ["GULZAR PETROLEUM SERVICE", "R-00029", "Tehsil and District Kasur"], ["Gulzar Petroleum Service", "SR-00029", "Tehsil and District Kasur"], ["HADALI PS", "R-00251", "Tehsil & District Khushab"], ["HADALI PS", "SR-00251", "Tehsil & District Khushab"], ["HAFIZ FS", "R-00118", ""], ["HAFIZ FS", "SR-00118", ""], ["HAIDER ALI FS", "R-00141", "Tehsil Shorkot, District Jhang"], ["HAIDER ALI FS", "SR-00141", "Tehsil Shorkot, District Jhang"], ["HAJI MUSHTAQ PETROLEUM", "R-00206", "Gujrat"], ["HAJI MUSHTAQ PETROLEUM", "SR-00206", "Gujrat"], ["HAJI WALI MUHAMMAD & SONS P-S", "R-00047", "Chak No. 3/14 L Kassowal Arbi Tibba Chowk Tehsil Chichawatni District Sahiwal"], ["HAJI WALI MUHAMMAD & SONS P-S", "SR-00047", "Chak No. 3/14 L Kassowal Arbi Tibba Chowk Tehsil Chichawatni District Sahiwal"], ["HAMDAAN FS", "R-00250", "Kot Momin"], ["HANEEF PETROLEUM", "R-00229", "Tehsil Sarai Alamgir ,District Gujrat"], ["Haneef Petroleum", "SR-00229", "Tehsil Sarai Alamgir ,District Gujrat"], ["HANJRA FILLING STATION", "R-00242", "Tehsil Kamoke & District Gujranwala"], ["Hanjra Filling Station", "SR-00242", "Tehsil Kamoke & District Gujranwala"], ["HAQ BROTHER-3", "R-00177", "At Chak No 69/A Tehsil Liaqat Pur & District Rahim Yar Khan"], ["HAROONABAD FS", "R-00048", "Bahawalnager"], ["HAROONABAD FS", "SR-00048", "Bahawalnager"], ["HARYANA PETROLEUM SERVICE", "R-00015", "District Mandibahauddin"], ["HARYANA PETROLEUM SERVICE", "SR-00015", "District Mandibahauddin"], ["HARYANA PETROLEUM SERVICE", "SR-00015-N", "District Mandibahauddin"], ["HASSAN BABA PETROLEUM", "R-00109", "TEHSIL & DISTRICT RAHIM YAR KHAN"], ["Hassan Baba Petroleum", "SR-00109", "TEHSIL & DISTRICT RAHIM YAR KHAN"], ["IFTIKHAR PETROLEUM", "R-00028", "Kasur"], ["IFTIKHAR PETROLEUM", "SR-00028", "Kasur"], ["IMAM DIN FILLING STATION", "R-00248", "Sahiwal Arratullah, Muhammad Pur Road,Tehsil & District Sahiwal"], ["ISMAIL PETROLEUM SERVICES", "R-00232", "Tehsil and District Sargodha"], ["ITTIFAQ FILLING STATION", "R00271", "Ajnala Road, On KM 27/28 On Sargodha Bhalwal Ajnala Road,Sargodha"], ["JAMAL PETROLEUM SERVICES", "R-00044", "Tehsil & District Vehari"], ["JAMAL PETROLEUM SERVICES", "SR-00044", "Tehsil & District Vehari"], ["JAWWAD PETROLEUM SERVICES", "R-00089", "Kharian"], ["JAWWAD PETROLEUM SERVICES", "SR-00089", "Kharian"], ["JOYIA F/S", "R-00212", "KHUSHAB"], ["JOYIA F/S", "SR-00212", "KHUSHAB"], ["KADHAR FILLING STATION", "R-00185", "Kadhar on Phalia Road In B/W 19/20 Km from Mandi Bahauddin"], ["KADHAR FILLING STATION", "SR-00185", "Kadhar on Phalia Road In B/W 19/20 Km from Mandi Bahauddin"], ["KALLU PS", "R-00117", "Tehsil Samundari, District Faisalabad"], ["Kallu PS", "SR-00117", "Tehsil Samundari, District Faisalabad"], ["KHAN & SONS PS", "R00268", "Sargodha Road, Bypass chowk, CHINIOT"], ["KHAN BROTHERS FILLING STATION", "R-00124", "District Sahiwal"], ["KHARRAL PS", "R-00234", "Faisalabad"], ["LAHORE PETROLEUM & CNG", "R-00244", ""], ["LALA PAK FILLING STATION", "R-00151", "Tehsil Depalpur & District Okara"], ["Lodhran Ps", "R00260", "MM Road,Khansar Bhakkar"], ["M.HUSSAIN PETROLEUM", "R-00168", "Gujranwala"], ["M.HUSSAIN PETROLEUM", "SR-00168", "Gujranwala"], ["MADINA PETROLEUM", "R-00155", "Tehsil & District Faisalabad"], ["MADINA PETROLEUM", "SR-00155", "Tehsil & District Faisalabad"], ["MAHAR FILLING STATION", "R-00239", "Tehsil Yazman & District Bahawalpur"], ["MAKKAH PETROLEUM", "R-00006", "Mouza Mahal Rukkan Pir Mahal Shorkot Road Malakwal District Mandi Bahuddin"], ["MAKKAH PETROLEUM", "SR-00006", "Mouza Mahal Rukkan Pir Mahal Shorkot Road Malakwal District Mandi Bahuddin"], ["MAKKI FILLING STATION", "R-00099", "On Mouza Khayali ShahPur Gujranwala Bypass Tehsil City & District Gujranwala"], ["MAKKI FILLING STATION", "SR-00099", "On Mouza Khayali ShahPur Gujranwala Bypass Tehsil City & District Gujranwala"], ["MALIK FILLING STATION", "R-00210", "Lahore"], ["Malik Filling Station", "SR-00210", "Lahore"], ["MALIK KHALID BHAGGA PETROLEUM", "R-00184", "Mahal Mardwal on Naushera Jabba Road Tehsil Naushera & District Khushab"], ["MALIK KHALID BHAGGA PETROLEUM", "SR-00184", "Mahal Mardwal on Naushera Jabba Road Tehsil Naushera & District Khushab"], ["MASOOM F/S", "R-00123", "Depalpur"], ["MASOOM F/S", "SR-00123", "Depalpur"], ["MEEZAN PS", "R00276", ""], ["MIAN JAAN MUHAMMAD PETROLEUM", "R-00043", "On Pakpattan Sahiwal Raod At Chak No: 79/D Tehsil & District Pakpattan"], ["MILLAT FS", "R-00094", "Tehsil & District Faisalabad"], ["MILLAT FS", "SR-00094", "Tehsil & District Faisalabad"], ["MOOSA AHMAD FILLING STATION", "R-00252", "Tehsil Chobara & District Layyah"], ["MUHAMMADI FILLING STATION", "R-00213", "Lahore"], ["Muhammadi Filling Station", "SR-00213", "Lahore"], ["MUKHTAR PETROLEUM", "R-00187", "At Mouza Ahla on Ahla Road Tehsil & District Mandi Bahauddin"], ["MUKHTAR PETROLEUM", "SR-00187", "At Mouza Ahla on Ahla Road Tehsil & District Mandi Bahauddin"], ["MULTAN FILLING STATION", "R-00114", "At Mouza Peer Mehmud Habiba Sial, Tehsil & District Multan"], ["MULTAN FILLING STATION", "SR-00114", "At Mouza Peer Mehmud Habiba Sial, Tehsil & District Multan"], ["MUNIR PS", "R00278", "Near Samundari Interchange M3, Samundari"], ["MUSA TARAR FILLING STATION", "R00274", "Hafizabad"], ["New Five Star F/S", "R00258", "Karor Lal Esan & District Layyah"], ["NEW RAVI SERVICE CENTER", "R-00140", "31-km Multan Road, Lahore"], ["NEW RAVI SERVICE CENTER", "SR-00140", "31-km Multan Road, Lahore"], ["NEW ZAM ZAM PETROLEUM SERVICE", "R-00144", "Tehsil and District Toba Tek Singh"], ["NEW ZAM ZAM PETROLEUM SERVICE", "SR-00144", "Tehsil and District Toba Tek Singh"], ["NOON & REHAN PETROLEUM SERVICE", "R-00085", "Tehsil Kot Momin & District Sargodha"], ["NOON & REHAN PETROLEUM SERVICE", "SR-00085", "Tehsil Kot Momin & District Sargodha"], ["NOULAKHA FILLING STATION", "R-00186", "Tehsil & District Sahiwal"], ["NOULAKHA FILLING STATION", "SR-00186", "Tehsil & District Sahiwal"], ["NURPUR FILLING STATION", "R-00191", "Sahiwal Pakpattan Road B/W 23/24 KM from Pakpattan, Pakpattan"], ["NURPUR FILLING STATION", "SR-00191", "Sahiwal Pakpattan Road B/W 23/24 KM from Pakpattan, Pakpattan"], ["OMAR PETROLEUM SERVICES", "R-00100", "In Between B/W 9/10 Km From Gujrat Tehsil & District Gujrat"], ["Omer Petroleum Service", "SR-00100", "In Between B/W 9/10 Km From Gujrat Tehsil & District Gujrat"], ["PATAFI FILLING STATION", "R-00208", ""], ["PEER QATAL FS", "R00265", "JALPUR PER WALA"], ["PEER QATAL FS", "SR00265", "JALPUR PER WALA"], ["Qaisar Warrich Petroleum", "SR-00108", ""], ["QAYYUM FILLING STATION", "R-00132", "Okanwala Road Chak No 87/121 Tehsil & District Sahiwal"], ["QAYYUM FILLING STATION", "SR-00132", "Okanwala Road Chak No 87/121 Tehsil & District Sahiwal"], ["QUALITY PETROLEUM SERVICES", "R-00063", "From Rawalpindi, Tehsil & District Rawalpindi"], ["RAJPOOT PETROLEUM", "R-00087", "Jhang"], ["RAJPOOT PETROLEUM", "SR-00087-2", "Jhang"], ["RANA SALEEM PETROLEUM", "R-00086", "District Mianwali"], ["RANA SALEEM PETROLEUM", "SR-00086", "District Mianwali"], ["RANJANA FS", "R-00237", ""], ["RANJANA FS", "SR-00237", ""], ["RASHEED PETROLEUM SERVICES", "R-00024", "Kasur"], ["RASHEED PETROLEUM SERVICES", "SR-00024", "Kasur"], ["REHMAN PETROLEUM", "R-00113", "Khushab"], ["REHMAN PETROLEUM", "SR-00113", "Khushab"], ["REHMANI PETROLEUM", "R-00101", "In KM No. 62/63 from Bahawalpur Tehsil Khair Pur Tamewali & District Bahawalpur"], ["Rehmani Petroleum", "SR-00101", "In KM No. 62/63 from Bahawalpur Tehsil Khair Pur Tamewali & District Bahawalpur"], ["RETRO FUELS (HASHIM)", "R-00222", "Mandi Bahauddin"], ["Retro Fuels (Hashim)", "SR-00222", "Mandi Bahauddin"], ["RETRO FUELS (M. AKRAM)", "R-00221", "Tehsil & District Mandi Bahauddin, Pakistan"], ["Retro Fuels (M. Akram)", "SR-00221", "Tehsil & District Mandi Bahauddin, Pakistan"], ["RETRO FUELS (SHAN)", "SR-00218", "At Choot Khord, On Sial More - Phalia – Gujrat Road, Tehsil Phalia, District Mandi Bahauddin"], ["RETRO FUELS (SULEMAN)", "R-00223", "Tehsil Malkwal District Mandi Bahauddin"], ["Retro Fuels (Suleman)", "SR-00223", "Tehsil Malkwal District Mandi Bahauddin"], ["RETRO FUELS (USMAN)", "R-00219", "At Mahal Mianwal On Rondah Qadirabad Tehsil & District Mandi Bahauddin"], ["RETRO FUELS (Usman)", "SR-00219", "At Mahal Mianwal On Rondah Qadirabad Tehsil & District Mandi Bahauddin"], ["ROAD KING PETROLEUM(PVT) LIMITED", "R-00125", "Tehsil Rahim Yar Khan"], ["ROYAL-1-PS", "R-00178", ""], ["ROYAL-2-FS", "R-00207", "Faisalabad"], ["ROYAL-2-FS", "SR-00207", "Faisalabad"], ["SADIQ FILLING STATION", "R-00027", "Chunian"], ["SADIQ FILLING STATION", "SR-00027", "Chunian"], ["SAEED & SONS PS", "R-00228", "Tehsil Arifwala, District Pak Pattan"], ["Saeed & Sons PS", "SR-00228", "Tehsil Arifwala, District Pak Pattan"], ["SALMAN PS", "R-00158", "Chak #: 284 JB, 18 kms on Toba - Gojra Road, Tehsil & District Toba Tek Singh"], ["SALMAN PS", "SR-00158", "Chak #: 284 JB, 18 kms on Toba - Gojra Road, Tehsil & District Toba Tek Singh"], ["SARHAD BALUCHISTAN PS", "R-00128", "Layyah"], ["SARHAD BALUCHISTAN PS", "SR-00128", "Layyah"], ["SBAZ-1", "R00279", "Near Bakhtawar Amin HospitalTehsil & District Multan"], ["SHAHABAD TRUCKING STATION", "R-00131", "6KM Jhang-Chinot Road Near Khewa. Tehsil and District Jhang"], ["SHAHABAD TRUCKING STATION", "SR-00131", "6KM Jhang-Chinot Road Near Khewa. Tehsil and District Jhang"], ["SHAHEEN FILLING STATION-DHA LHR", "R-00226", "SECTOR D, PHASE 9 LAHORE"], ["SHAIR  MUHAMMAD FS", "R-00179", "Tehsil Noshehran Virkan District Gujranwala"], ["Shair  Muhammad FS", "SR-00179", "Tehsil Noshehran Virkan District Gujranwala"], ["SHAN PETROLEUM", "R-00017", "Tehsil Phalia, District Mandi Bahauddin"], ["SHAN PETROLEUM", "SR-00017", "Tehsil Phalia, District Mandi Bahauddin"], ["SHEHRYAR PETROLEUM", "R-00008", "Gujrat road -Gujrat"], ["SHEHRYAR PETROLEUM", "SR-00008", "Gujrat road -Gujrat"], ["SHEHRYAR PETROLEUM", "SR-00008-N", "Gujrat road -Gujrat"], ["SIALVI FILLING STATION", "SR-00190", "At Mahal Mong On Mong Malikwal Road Mandi Bahauddin"], ["TAIMOOR FS", "R-00247", "58/59 Km From Attock Fateh Jang,Pindi Gheb Tala Gang"], ["TALIB HUSSAIN FS", "R00264", "ABDUL HAKEEM, KABIR WALA -KHANAWAL"], ["Tiger Filling Station", "R00272", "Feroz Pur Road, Lahore"], ["TOHEED F/S", "R-00070", "Sargodha"], ["TOHEED F/S (AN)", "SR-00070", "Sargodha"], ["TOOR FS", "R00263", "Nalka Kohala Stop, Sargodha Road, FSD"], ["UNITED PETROLEUM SERVICES", "R-00203", "Sheikhupura"], ["UNITED PETROLEUM SERVICES", "SR-00203", "Sheikhupura"], ["Wahla PS", "R00261", "Toba Tek Singh"], ["WAINCE PETROLEUM", "R-00220", "Near Saloni Jhaal, Tehsil Samundri District Faisalabad"], ["Waince Petroleum", "SR-00220", "Near Saloni Jhaal, Tehsil Samundri District Faisalabad"], ["WALEED PS", "R-00238", "Faisalabad"], ["WALEED PS", "SR-00238", "Faisalabad"], ["WAQAS PETROLEUM", "R-00164", "Malkwal"], ["WAQAS PETROLEUM", "SR-00164", "Malkwal"], ["WARRAICH PETROLEUM", "R-00002", "Tehsil & District Gujrat"], ["WARRAICH PETROLEUM", "SR-00002", "Tehsil & District Gujrat"], ["Yousaf Petroleum", "R00273", "Tehsil Dina District Jehlum"], ["YOUSAF ZAI F/S", "R-00056", "Khanewal Road, Tehsil Jahanian District Khanewal"], ["YOUSAF ZAI F/S", "SR-00056", "Khanewal Road, Tehsil Jahanian District Khanewal"], ["ZEESHAN 2 FILLING STATION", "R-00236", "In B/w Km No. 1/2 From Multan Road N-5,Tehsil & District Sahiwal"], ["ZIA PETROLEUM", "R-00068", "Mouza/Mahal Moazamabad Sargodha-Kot Mominabad Road Tehsil Kot Momin District Sargodha"], ["ZIA PETROLEUM", "SR-00068", "Mouza/Mahal Moazamabad Sargodha-Kot Mominabad Road Tehsil Kot Momin District Sargodha"], ["ZS PETROLEUM SERVICE", "R00275", "MULTAN"]].map(a=>({n:a[0],c:a[1],a:a[2]||''}));
+const FT={640:0.00083,641:0.00083,642:0.00083,643:0.00083,644:0.00082,645:0.00082,646:0.00082,647:0.00082,648:0.00081,649:0.00081,650:0.00081,651:0.00081,652:0.0008,653:0.0008,654:0.0008,655:0.0008,656:0.00079,657:0.00079,658:0.00079,659:0.00079,660:0.00078,661:0.00078,662:0.00078,663:0.00078,664:0.00077,665:0.00077,666:0.00077,667:0.00077,668:0.00076,669:0.00076,670:0.00076,671:0.00076,672:0.00075,673:0.00075,674:0.00075,675:0.00075,676:0.00075,677:0.00074,678:0.00074,679:0.00074,680:0.00074,681:0.00073,682:0.00073,683:0.00073,684:0.00073,685:0.00073,686:0.00072,687:0.00072,688:0.00072,689:0.00072,690:0.00072,691:0.00071,692:0.00071,693:0.00071,694:0.00071,695:0.00071,696:0.0007,697:0.0007,698:0.0007,699:0.0007,700:0.0007,701:0.00069,702:0.00069,703:0.00069,704:0.00069,705:0.00069,706:0.00068,707:0.00068,708:0.00068,709:0.00068,710:0.00068,711:0.00067,712:0.00067,713:0.00067,714:0.00067,715:0.00067,716:0.00066,717:0.00066,718:0.00066,719:0.00066,720:0.00066,721:0.00065,722:0.00065,723:0.00065,724:0.00065,725:0.00065,726:0.00064,727:0.00064,728:0.00064,729:0.00064,730:0.00064,731:0.00063,732:0.00063,733:0.00063,734:0.00063,735:0.00063,736:0.00062,737:0.00062,738:0.00062,739:0.00062,740:0.00062,741:0.00061,742:0.00061,743:0.00061,744:0.00061,745:0.00061,746:0.0006,747:0.0006,748:0.0006,749:0.0006,750:0.0006,751:0.00059,752:0.00059,753:0.00059,754:0.00059,755:0.00059,756:0.00059,757:0.00058,758:0.00058,759:0.00058,760:0.00058,761:0.00058,762:0.00057,763:0.00057,764:0.00057,765:0.00057,766:0.00057,767:0.00057,768:0.00056,769:0.00056,770:0.00056,771:0.00056,772:0.00056,773:0.00055,774:0.00055,775:0.00055,776:0.00055,777:0.00055,778:0.00054,779:0.00054,780:0.00054,781:0.00054,782:0.00054,783:0.00054,784:0.00053,785:0.00053,786:0.00053,787:0.00053,788:0.00053,789:0.00053,790:0.00052,791:0.00052,792:0.00052,793:0.00052,794:0.00052,795:0.00052,796:0.00051,797:0.00051,798:0.00051,799:0.00051,800:0.00051,801:0.00051,802:0.0005,803:0.0005,804:0.0005,805:0.0005,806:0.0005,807:0.0005,808:0.00049,809:0.00049,810:0.00049,811:0.00049,812:0.00049,813:0.00049,814:0.00049,815:0.00048,816:0.00048,817:0.00048,818:0.00048,819:0.00048,820:0.00048,821:0.00048,822:0.00048,823:0.00048,824:0.00047,825:0.00047,826:0.00047,827:0.00047,828:0.00047,829:0.00047,830:0.00047,831:0.00047,832:0.00047,833:0.00046,834:0.00046,835:0.00046,836:0.00046,837:0.00046,838:0.00046,839:0.00046,840:0.00046,841:0.00046,842:0.00046,843:0.00045,844:0.00045,845:0.00045,846:0.00045,847:0.00045,848:0.00045,849:0.00045,850:0.00045,851:0.00045,852:0.00045,853:0.00044,854:0.00044,855:0.00044,856:0.00044,857:0.00044,858:0.00044,859:0.00044,860:0.00044,861:0.00044,862:0.00044,863:0.00043,864:0.00043,865:0.00043,866:0.00043,867:0.00043,868:0.00043,869:0.00043,870:0.00043,871:0.00043,872:0.00043,873:0.00043,874:0.00043,875:0.00043,876:0.00042,877:0.00042,878:0.00042,879:0.00042,880:0.00042,881:0.00042,882:0.00042,883:0.00042,884:0.00042,885:0.00042,886:0.00042,887:0.00042,888:0.00042,889:0.00042,890:0.00042,891:0.00041,892:0.00041,893:0.00041,894:0.00041,895:0.00041,896:0.00041,897:0.00041,898:0.00041,899:0.00041,900:0.00041,901:0.00041,902:0.00041,903:0.00041,904:0.00041,905:0.00041,906:0.00041,907:0.00041,908:0.0004,909:0.0004,910:0.0004,911:0.0004,912:0.0004,913:0.0004,914:0.0004,915:0.0004,916:0.0004,917:0.0004,918:0.0004,919:0.0004,920:0.0004,921:0.0004,922:0.0004,923:0.0004,924:0.0004,925:0.0004,926:0.0004,927:0.0004,928:0.0004,929:0.0004,930:0.0004,931:0.00039,932:0.00039,933:0.00039,934:0.00039,935:0.00039,936:0.00039,937:0.00039,938:0.00039,939:0.00039,940:0.00039,941:0.00039,942:0.00039,943:0.00039,944:0.00039,945:0.00039,946:0.00039,947:0.00039,948:0.00039,949:0.00039,950:0.00039,951:0.00039,952:0.00038,953:0.00038,954:0.00038,955:0.00038,956:0.00038,957:0.00038,958:0.00038,959:0.00038,960:0.00038,961:0.00038,962:0.00038,963:0.00038,964:0.00038,965:0.00038,966:0.00038,967:0.00038,968:0.00038,969:0.00038,970:0.00038,971:0.00038,972:0.00038,973:0.00038,974:0.00038,975:0.00038,976:0.00038,977:0.00037,978:0.00037,979:0.00037,980:0.00037,981:0.00037,982:0.00037,983:0.00037,984:0.00037,985:0.00037,986:0.00037,987:0.00037,988:0.00037,989:0.00037,990:0.00037,991:0.00037,992:0.00037,993:0.00037,994:0.00037,995:0.00037,996:0.00037,997:0.00037,998:0.00037,999:0.00037};
+const FK=Object.keys(FT).map(Number);
+const fac=d=>{let k=Math.round(d*1000);if(FT[k]===undefined)k=Math.min(Math.max(k,FK[0]),FK[FK.length-1]);return FT[k]};
+const num=v=>(v===''||v==null||isNaN(+v))?null:+v;
+const v85=(a,t,d)=>{a=num(a);t=num(t);d=num(d);if(a===null||t===null||!d)return null;const c=1+Math.abs(t-85)*fac(d);return t>85?a/c:a*c};
+const ACR={so:'SO',qty:'QTY',no:'No.',amb:'Amb',cnic:'CNIC',hsd:'HSD',pmg:'PMG',tl:'TL',ptd:'PTD',tk:'TK',stn:'STN',gst:'GST','s.g':'S.G'},LOW=new Set(['and','at','of']);
+const TL=t=>String(t).replace(/[A-Za-z][A-Za-z.]*/g,w=>{const k=w.toLowerCase().replace(/\.$/,'');if(ACR[k])return ACR[k];if(LOW.has(k))return k;return w[0].toUpperCase()+w.slice(1)});
+const F=(k,l,g,o)=>Object.assign({k,l:TL(l),g:TL(g)},o);
+const N={t:'num'},C={c:1,t:'num'};
+const CARR=['Ak Star Company',"Buyer's Own Fleet",'Fuel Tech Private','MA Awan Company','Marhaba Afridi Enterprises','Pearl Logistics','Shakoor & CO','Swift Transport Network','Yadgar Carriage'];
+const MASTER=[F('date','Date','Dispatch',{t:'date'}),F('product','Product','Dispatch',{t:'sel',o:['HSD','PMG']}),F('orderType','Order type','Dispatch',{t:'sel',o:['Sale','Transfer','Redirect']}),F('customer','Customer / destination','Dispatch'),F('custCode','Customer code','Dispatch',{dl:1}),F('supply','Supply point','Dispatch',{dl:1}),F('so','SO no','Dispatch'),F('deliveryNote','Delivery Note No.','Dispatch'),F('stn','GST & STN','Dispatch'),F('loadingSlip','Loading Slip No.','Dispatch'),
+F('temp','Temp (°F)','Quantity',N),F('density','Density','Quantity',N),F('hsdA','HSD amb','Quantity',N),F('hsd85','HSD 85°F','Quantity',C),F('hsdRA','HSD redirect amb','Quantity',N),F('hsdR85','HSD redirect 85°F','Quantity',C),F('pmgA','PMG amb','Quantity',N),F('pmg85','PMG 85°F','Quantity',C),F('pmgRA','PMG redirect amb','Quantity',N),F('pmgR85','PMG redirect 85°F','Quantity',C),
+F('lorry','Tank lorry','Vehicle and seals',{dl:1}),F('cap','TL capacity','Vehicle and seals'),F('carriage','Carriage','Vehicle and seals',{t:'sel',o:CARR}),F('sealFrom','Seals from','Vehicle and seals',N),F('sealTo','Seals to','Vehicle and seals',N),F('sealQty','Seals QTY','Vehicle and seals',N),F('timeOut','Time out','Vehicle and seals'),
+F('driver','Driver name','Driver and sample',{dl:1}),F('cell','Driver cell no','Driver and sample'),F('cnic','CNIC','Driver and sample'),F('remarks','Remarks','Driver and sample'),F('sampleQty','Sample qty (litre)','Driver and sample'),F('sampleTaken','Sample no (taken)','Driver and sample'),F('sampleDecanted','Sample no (decanted)','Driver and sample')];
+const OGRA=[F('date','Filling date','Dispatch',{t:'date'}),F('tl','T / L no.','Dispatch',{dl:1}),F('ptd','PTD no.','Dispatch'),F('station','Filling station','Dispatch',{t:'sel',o:['AL-RAHIM-65','Cnergyico-22','EOPL-PRL-82','HTL-66','MEHMOOD-KOT-57','NRL-29','PMC-134','PRL-77']}),F('calib','Calibration','Dispatch'),F('carrier','Carriage contractor','Dispatch',{t:'sel',o:CARR}),
+...[1,2,3,4,5].map(i=>F('cap'+i,'Chamber '+i+' capacity','Chamber capacity (ltrs)',N)),...[1,2,3,4,5].map(i=>F('d'+i,'Dip '+i,'Dips as per dip chart',N)),F('temp','Temp (°F)','Dispatch conditions',N),F('sg','S.G','Dispatch conditions',N),F('qtyAmb','Qty amb (ltrs)','Dispatch conditions',N),F('qty85','Qty 85°F (ltrs)','Dispatch conditions',C),
+F('decDate','Decanting date','Received',{t:'date'}),...[1,2,3,4,5].map(i=>F('o'+i,'Observed dip '+i,'Observed dips',N)),F('tk','TK #','Observed dips'),
+F('tempR','Temp (°F)','Received quantity and shortage',N),F('sgR','Obs. S.G','Received quantity and shortage',N),F('recAmb','Qty amb (ltrs)','Received quantity and shortage',C),F('rec85','Qty 85°F (ltrs)','Received quantity and shortage',C),F('shortAmb','Short by dip','Received quantity and shortage',C),F('pctAmb','% (amb)','Received quantity and shortage',C),F('short85','Short @ 85°F (ltrs)','Received quantity and shortage',C),F('pct85','% (85°F)','Received quantity and shortage',C),F('tdiff','Temp diff °F','Received quantity and shortage',C),F('transit','Transit L/G','Received quantity and shortage',C),F('oneDeg','Short @ 1°F temp avg','Received quantity and shortage',C),
+F('mode','Execution mode','Execution'),F('execTime','Execution time','Execution',{now:1}),F('receipt','Receipt #','Execution')];
+const QS={hsdA:['HSD',0],hsd85:['HSD',0],hsdRA:['HSD',1],hsdR85:['HSD',1],pmgA:['PMG',0],pmg85:['PMG',0],pmgRA:['PMG',1],pmgR85:['PMG',1]};
+const cM=r=>{const o={hsd85:null,hsdR85:null,pmg85:null,pmgR85:null},pf=r.product==='HSD'?'hsd':r.product==='PMG'?'pmg':'',rd=r.orderType==='Redirect';
+ if(pf&&r.orderType)o[pf+(rd?'R85':'85')]=v85(r[pf+(rd?'RA':'A')],r.temp,r.density);return o};
+const DNF=[F('date','Date','Delivery Note',{t:'date'}),F('supply','Supply Point','Delivery Note',{dl:1}),
+F('lorry','Tank Lorry No.','Vehicle and seals',{dl:1}),F('cap','TL Capacity','Vehicle and seals'),F('dipNo','Dip Chart No.','Vehicle and seals'),F('dipExp','Dip Chart Expiry','Vehicle and seals',{t:'date'}),F('carriage','Carriage','Vehicle and seals',{t:'sel',o:CARR}),
+F('temp','Temp (°F)','Product conditions',N),F('density','Density','Product conditions',N),
+F('sealFrom','Seals From','Seals',N),F('sealTo','Seals To','Seals',N),F('sealQty','Total Seals','Seals',N),
+F('driver','Driver Name','Driver',{dl:1}),F('cnic','Driver CNIC','Driver'),F('cell','Driver Mobile No.','Driver')];
+const blankDest=()=>({so:'',cust:'',addr:'',lines:[1,2,3,4,5].map(()=>({prod:'',ref:'',dip:'',qty:''}))});
+const cD=r=>{const ds=Array.isArray(r.dests)?r.dests:[];let tot=0,hsd=0,pmg=0;ds.forEach(d=>(d.lines||[]).forEach(l=>{const q=num(l.qty)||0;tot+=q;if(l.prod==='HSD')hsd+=q;else if(l.prod==='PMG')pmg+=q}));return {qtyTotal:tot,qtyHSD:hsd,qtyPMG:pmg,nDest:ds.length,soList:[...new Set(ds.map(d=>String(d.so||'').trim()).filter(Boolean).concat(r.so&&!ds.some(d=>d.so)?[String(r.so)]:[]))].join(', ')}};
+const rnd=x=>Math.sign(x)*Math.round(Math.abs(x));
+const cO=r=>{let cs=0,rs=0,any=false,got=false;
+ for(let i=1;i<=5;i++){const c=num(r['cap'+i]);if(c===null)continue;any=true;cs+=c;const d=num(r['d'+i]),e=num(r['o'+i]);if(d&&e!==null)got=true;rs+=d?rnd(c/d*(e||0)):0}
+ const q=num(r.qtyAmb),base=q!==null?q:(any?cs:null),rec=got?rs:num(r.recAmb);
+ const o={recAmb:rec,qty85:v85(base,r.temp,r.sg)};o.rec85=v85(rec,r.tempR,r.sgR);
+ o.shortAmb=rec!==null&&base!==null?rec-base:null;o.pctAmb=o.shortAmb!==null&&base?o.shortAmb/base*100:null;
+ o.short85=o.rec85!==null&&o.qty85!==null?rnd(o.rec85-o.qty85):null;o.pct85=o.short85!==null&&base?o.short85/base*100:null;
+ const T=num(r.tempR),P=num(r.temp);o.tdiff=T!==null&&P!==null?T-P:null;
+ o.transit=o.shortAmb!==null&&o.short85!==null?o.shortAmb-o.short85:null;o.oneDeg=o.transit!==null&&o.tdiff?o.transit/o.tdiff:null;return o};
+const pad=n=>String(n).padStart(2,'0');
+const nowStr=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+const TABS={master:{name:'Daily Dispatch',noun:'dispatch',fields:MASTER,calc:cM,def:()=>({date:nowStr().slice(0,10),product:'HSD',orderType:'Sale',supply:S.myLoc||''})},
+ogra:{name:'OGRA Reporting',noun:'report',fields:OGRA,calc:cO,def:()=>({date:nowStr().slice(0,10),execTime:nowStr()})},
+dn:{name:'Manual Delivery Note',noun:'delivery note',fields:DNF,calc:cD,def:()=>({date:nowStr().slice(0,10),supply:S.myLoc||'',dests:[blankDest()]})}};
+const HASH={master:'dispatch',ogra:'ogra',dn:'delivery-note'},fromHash=()=>{const h=location.hash.slice(1);return Object.keys(HASH).find(k=>HASH[k]===h)||'master'};
+const AF={master:{lorry:['cap','carriage'],driver:['cell','cnic']},ogra:{tl:['carrier','cap1','cap2','cap3','cap4','cap5']},dn:{lorry:['cap','carriage','driver','cell','cnic','dipNo','dipExp'],driver:['cell','cnic']}};
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n,d=0)=>n==null||isNaN(n)?'–':Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sgn=(n,d=0)=>n==null?'–':(n>0?'+':n<0?'−':'')+fmt(Math.abs(n),d);
+const pD=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s||'');return m?new Date(+m[1],+m[2]-1,+m[3]):null};
+const fD=(s,long)=>{const d=pD(s);return d?d.toLocaleDateString('en-GB',long?{weekday:'long',day:'numeric',month:'long',year:'numeric'}:{day:'numeric',month:'short',year:'numeric'}):(s||'No date')};
+const fT=ms=>ms?new Date(ms).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+const dash=v=>v==null||v===''||v==='-';
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+/* ---------- state ---------- */
+const S={tab:'master',view:lsGet('eopl_view')==='table'?'table':'cards',q:'',month:'',fp:'',ft:'',fr:'',limit:120,rows:{master:[],ogra:[],dn:[]},loaded:{master:false,ogra:false,dn:false},cache:{},myId:null,me:null,cw:null,edit:false,owner:false,ro:false,nodb:false,slow:false,busy:'',editId:null,statTab:'',cust:[],sup:[],myLoc:'',assign:{},people:[]};
+let db=null,U=null,DL=null;
+const canWrite=()=>S.cw!==false&&!S.ro&&!S.nodb;
+const canDel=()=>canWrite()&&(S.edit||S.owner);
+const roleName=()=>S.owner?'Owner':S.edit?'Editor':S.cw===false||S.ro?'Viewer':S.cw===true?'Contributor':'Member';
+let tmr=0;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tmr);tmr=setTimeout(()=>t.hidden=true,3400)};
+function wfail(e){const c=e&&e.code;if(c==='invalid_argument'){S.ro=true;toast('You have view-only access, so this change was not saved.');refresh()}else if(c==='quota_exceeded')toast('The database is full. Delete old entries or ask the owner.');else toast('Could not save. Check your connection and try again.')}
+/* ---------- people ---------- */
+function person(id){if(!id)return '<span class="who"><span>Imported</span></span>';return '<span class="who"><img data-uid="'+esc(id)+'" alt=""><span data-uid="'+esc(id)+'">Team member</span></span>'}
+async function hydrate(root){if(!U||!root)return;const els=[...root.querySelectorAll('[data-uid]')];const ids=[...new Set(els.map(e=>e.dataset.uid))];if(!ids.length)return;
+ try{const ps=await U.profiles(ids);els.forEach(e=>{const p=ps[e.dataset.uid];if(!p)return;if(e.tagName==='IMG')e.src=p.avatarUrl;else e.textContent=p.name||'Team member'})}catch(e){}}
+/* ---------- data ---------- */
+function derived(k){const c=S.cache[k];if(c&&c.src===S.rows[k])return c.list;const T=TABS[k];
+ const list=S.rows[k].map(r=>({r,v:Object.assign({},r,T.calc(r))}));
+ list.sort((a,b)=>String(b.v.date||'').localeCompare(String(a.v.date||''))||(b.r.at||0)-(a.r.at||0));S.cache[k]={src:S.rows[k],list};return list}
+function filtered(k){let l=derived(k);const s=S.q.trim().toLowerCase();
+ if(S.month)l=l.filter(x=>String(x.v.date||'').slice(0,7)===S.month);
+ if(k==='master'){if(S.fp)l=l.filter(x=>x.v.product===S.fp);if(S.ft)l=l.filter(x=>x.v.orderType===S.ft)}
+ else if(k==='dn'){if(S.fp)l=l.filter(x=>(x.v.dests||[]).some(d=>(d.lines||[]).some(q=>q.prod===S.fp)))}
+ else if(S.fr)l=l.filter(x=>S.fr==='short'?(x.v.short85!=null&&x.v.short85<0):(x.v.short85!=null&&x.v.short85>=0));
+ if(s)l=l.filter(x=>(x.s=x.s||(k==='dn'?JSON.stringify(x.v):Object.values(x.v).join(' ')).toLowerCase()).includes(s));return l}
+const qM=v=>(v.hsd85||0)+(v.pmg85||0);
+function sub(k){db.collection(k).onSnapshot(snap=>{S.rows[k]=snap.docs.map(d=>Object.assign({id:d.id},d.data()));S.loaded[k]=true;if(S.loaded.master&&S.loaded.ogra&&S.loaded.dn){clearTimeout(S.tm);S.slow=false}refresh()},e=>{S.err=e;refresh()})}
+let raf=0;function refresh(){cancelAnimationFrame(raf);raf=requestAnimationFrame(render)}
+/* ---------- render ---------- */
+function tween(el,to,dec){const from=el._v==null?0:el._v;el._v=to;cancelAnimationFrame(el._r);if(RM||from===to){el.textContent=fmt(to,dec);return}
+ const t0=performance.now();const step=t=>{const p=Math.min(1,(t-t0)/450),e=1-Math.pow(1-p,3);el.textContent=fmt(from+(to-from)*e,dec);if(p<1)el._r=requestAnimationFrame(step)};el._r=requestAnimationFrame(step)}
+function buildStats(){const n=4;$('#stats').innerHTML=Array.from({length:n},(_,i)=>'<div class="stat"><div class="sl"></div><div class="sn"></div><div class="ss"></div></div>').join('');S.statTab=S.tab;
+ [...document.querySelectorAll('.sn')].forEach(e=>e._v=null)}
+function setStat(i,label,val,o){const t=$('#stats').children[i];if(!t)return;o=o||{};t.children[0].textContent=TL(label);const n=t.children[1];n.className='sn'+(o.cls?' '+o.cls:'');
+ if(typeof val==='number')tween(n,val,o.d||0);else{n._v=null;n.textContent=val}
+ if(o.u&&typeof val==='number'){let u=n.querySelector('small');if(!u){u=document.createElement('small');n.appendChild(u)}u.textContent=o.u;}
+ t.children[2].textContent=o.sub||''}
+function renderStats(){if(S.statTab!==S.tab)buildStats();const k=S.tab,l=filtered(k);
+ if(k==='master'){const hs=l.reduce((a,x)=>a+(x.v.hsd85||0),0),pm=l.reduce((a,x)=>a+(x.v.pmg85||0),0),sa=l.filter(x=>x.v.orderType==='Sale').length,tr=l.filter(x=>x.v.orderType==='Transfer').length,rd=l.filter(x=>x.v.orderType==='Redirect').length;
+  setStat(0,'Dispatches',l.length,{sub:sa+' sales · '+tr+' transfers · '+rd+' redirects'});setStat(1,'HSD at 85°F',hs,{u:'L',sub:'diesel, excl. redirections'});setStat(2,'PMG at 85°F',pm,{u:'L',sub:'petrol, excl. redirections'});
+  const tot=hs+pm;setStat(3,'Total at 85°F',tot,{u:'L',sub:l.length?'avg '+fmt(tot/l.length)+' L per dispatch':''})}
+ else if(k==='dn'){const t=l.reduce((a,x)=>a+x.v.qtyTotal,0),h=l.reduce((a,x)=>a+x.v.qtyHSD,0),pm=l.reduce((a,x)=>a+x.v.qtyPMG,0),nd=l.reduce((a,x)=>a+x.v.nDest,0);
+  setStat(0,'Delivery Notes',l.length,{sub:nd+(nd===1?' destination':' destinations')});setStat(1,'Total Quantity',t,{u:'L',sub:l.length?'avg '+fmt(t/l.length)+' L per note':''});setStat(2,'HSD Quantity',h,{u:'L'});setStat(3,'PMG Quantity',pm,{u:'L'})}
+ else{const d=l.reduce((a,x)=>a+(x.v.qty85||0),0),r=l.reduce((a,x)=>a+(x.v.rec85||0),0),sh=l.reduce((a,x)=>a+(x.v.short85||0),0),sc=l.filter(x=>x.v.short85!=null&&x.v.short85<0).length;
+  setStat(0,'Loads reported',l.length,{sub:sc+' with a shortage'});setStat(1,'Dispatched at 85°F',d,{u:'L'});setStat(2,'Received at 85°F',r,{u:'L'});
+  setStat(3,'Net result at 85°F',Math.round(sh),{u:'L',cls:sh<0?'neg':sh>0?'pos':'',sub:d?sgn(sh/d*100,3)+'% of dispatched':''})}}
+function renderHead(){const live=$('#live');let t='Connecting',c='';
+ if(S.nodb){t='Not connected';c='bad'}else if(S.err){t='Connection problem';c='bad'}else if(S.busy){t=S.busy;c=''}
+ else if(S.loaded.master&&S.loaded.ogra){t='Live · shared';c='ok'}else if(S.slow){t='Still trying to reach the records';c='bad'}
+ live.className='live '+c;$('#livet').textContent=t;
+ const me=$('#me');if(S.me){me.hidden=false;$('#meimg').src=S.me.avatarUrl;$('#menm').textContent=S.me.name||'You';$('#role').textContent=roleName()}
+ const lc=$('#loc');lc.hidden=!S.myId;lc.className='locchip'+(S.myLoc?'':' none');lc.textContent=S.myLoc?'Location: '+S.myLoc:(S.locLoaded?'No location assigned':'Location…');const adm=S.edit||S.owner;$('#lst').hidden=!adm;$('#team').hidden=!adm;$('#add').hidden=!canWrite();$('#imp').hidden=!canWrite();
+ document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('on',b.dataset.t===S.tab));
+ document.querySelectorAll('#vw button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view))}
+function localCount(){try{return JSON.parse(lsGet('eopl_master')||'[]').length+JSON.parse(lsGet('eopl_ogra')||'[]').length}catch(e){return 0}}
+function renderBan(){const b=$('#ban');const n=localCount();
+ if(!canWrite()||!n||lsGet('eopl_migrated')||!S.loaded.master||!S.loaded.ogra){b.hidden=true;return}
+ b.hidden=false;b.innerHTML='<span><b>'+n+' entries</b> from the earlier single-user version are saved in this browser.</span><span class="sp"></span><button class="b p" type="button" id="mig">Move to shared records</button><button class="b" type="button" id="migx">Not now</button>'}
+function chip(group,opts,cur){return '<span class="seg" data-g="'+group+'">'+opts.map(o=>'<button type="button" data-val="'+esc(o[0])+'" class="'+(cur===o[0]?'on':'')+'">'+esc(o[1])+'</button>').join('')+'</span>'}
+function renderTools(){const k=S.tab;
+ $('#chips').innerHTML=k==='master'?chip('fp',[['','All Fuel'],['HSD','HSD'],['PMG','PMG']],S.fp)+chip('ft',[['','All Types'],['Sale','Sale'],['Transfer','Transfer'],['Redirect','Redirect']],S.ft):k==='dn'?chip('fp',[['','All Fuel'],['HSD','HSD'],['PMG','PMG']],S.fp):chip('fr',[['','All Loads'],['short','Short'],['ok','No Shortage']],S.fr);
+ const ms=[...new Set(derived(k).map(x=>String(x.v.date||'').slice(0,7)).filter(m=>/^\d{4}-\d\d$/.test(m)))].sort().reverse();
+ const sel=$('#mon');sel.innerHTML='<option value="">All Months</option>'+ms.map(m=>{const d=pD(m+'-01');return '<option value="'+m+'"'+(m===S.month?' selected':'')+'>'+d.toLocaleDateString('en-GB',{month:'long',year:'numeric'})+'</option>'}).join('');
+ if(S.month&&!ms.includes(S.month)){S.month='';sel.value=''}
+ $('#cnt').textContent=S.loaded[k]?filtered(k).length+' of '+derived(k).length+' '+TABS[k].noun+(derived(k).length===1?'':'s'):''}
+function qtyList(v){return [['HSD',v.hsdA,v.hsd85],['HSD redirect',v.hsdRA,v.hsdR85],['PMG',v.pmgA,v.pmg85],['PMG redirect',v.pmgRA,v.pmgR85]].filter(a=>num(a[1])!==null||a[2]!=null)}
+function cardM(x,i){const v=x.v,q=qtyList(v),m=q[0];
+ let qh='<div class="q"><i>No quantity yet</i></div>';
+ if(m){qh='<div class="q"><b>'+fmt(num(m[1]))+'</b><i>L amb</i>'+(m[2]!=null?'<span class="ar">→</span><b>'+fmt(m[2])+'</b><i>L at 85°F</i>':'')+'</div>'+q.slice(1).map(a=>'<div class="sub">'+esc(a[0])+': '+fmt(num(a[1]))+' L amb'+(a[2]!=null?' → '+fmt(a[2])+' L at 85°F':'')+'</div>').join('')}
+ const meta=[];if(!dash(v.lorry))meta.push('Lorry '+esc(v.lorry));if(!dash(v.driver))meta.push(esc(v.driver));if(v.sealQty)meta.push(v.sealQty+' seals');if(!dash(v.timeOut))meta.push('Out '+esc(v.timeOut));
+ const ids=[];if(!dash(v.so))ids.push('SO '+esc(v.so));if(!dash(v.deliveryNote))ids.push('DN '+esc(v.deliveryNote));if(!dash(v.stn))ids.push('STN '+esc(v.stn));if(!dash(v.loadingSlip))ids.push('LS '+esc(v.loadingSlip));
+ return '<article class="card" tabindex="0" role="button" data-id="'+esc(x.r.id)+'" style="--i:'+Math.min(i,14)+'"><div class="ct"><span class="pill '+(v.product==='HSD'?'hsd':v.product==='PMG'?'pmg':'')+'">'+esc(v.product||'Fuel')+'</span><span class="pill">'+esc(v.orderType||'Order')+'</span><span class="sp"></span>'+(v.supply?'<span class="mono">'+esc(v.supply)+'</span>':'')+'</div>'
+ +'<h3>'+esc(v.customer||'Untitled dispatch')+'</h3>'+(ids.length?'<div class="sub">'+ids.join(' · ')+'</div>':'')+qh+(meta.length?'<div class="meta">'+meta.map(m=>'<span>'+m+'</span>').join('')+'</div>':'')
+ +'<div class="foot">'+person(v.by)+'<span>'+esc(fT(v.at))+'</span></div></article>'}
+function cardO(x,i){const v=x.v,s=v.short85,pc=v.pct85;let chipH='<span class="pill">Awaiting receipt data</span>';
+ if(s!=null)chipH=s<0?'<span class="pill bad">'+sgn(s)+' L · '+sgn(pc,2)+'%</span>':s>0?'<span class="pill good">'+sgn(s)+' L gain · '+sgn(pc,2)+'%</span>':'<span class="pill good">No shortage</span>';
+ const a=pD(v.date),b=pD(v.decDate),days=a&&b?Math.round((b-a)/864e5):null;
+ return '<article class="card" tabindex="0" role="button" data-id="'+esc(x.r.id)+'" style="--i:'+Math.min(i,14)+'"><div class="ct"><span class="mono" style="color:var(--ink);font-size:13px">'+esc(v.tl||'No T/L')+'</span><span class="sp"></span>'+chipH+'</div>'
+ +'<h3>'+esc(v.station||'Filling station')+'</h3><div class="sub">'+[v.carrier,v.ptd?'PTD '+v.ptd:''].filter(Boolean).map(esc).join(' · ')+'</div>'
+ +'<div class="two"><div><i>Dispatched at 85°F</i><b>'+fmt(v.qty85)+' L</b></div><div><i>Received at 85°F</i><b>'+fmt(v.rec85)+' L</b></div></div>'
+ +'<div class="meta"><span>Filled '+esc(fD(v.date))+'</span>'+(v.decDate?'<span>Decanted '+esc(fD(v.decDate))+(days!=null&&days>=0?' · '+days+' d':'')+'</span>':'')+(v.receipt?'<span>Receipt '+esc(v.receipt)+'</span>':'')+'</div>'
+ +'<div class="foot">'+person(v.by)+'<span>'+esc(v.execTime?String(v.execTime):fT(v.at))+'</span></div></article>'}
+function cardD(x,i){const v=x.v,ds=Array.isArray(v.dests)?v.dests:[];
+ const prods=[...new Set(ds.flatMap(d=>(d.lines||[]).filter(q=>num(q.qty)).map(q=>q.prod)).filter(Boolean))];
+ const dl=ds.map(d=>({c:d.cust||'No customer',q:(d.lines||[]).reduce((a,q)=>a+(num(q.qty)||0),0)}));
+ const meta=[];if(!dash(v.carriage))meta.push(esc(v.carriage));if(!dash(v.driver))meta.push(esc(v.driver));if(num(v.sealQty))meta.push(esc(v.sealQty)+' seals');
+ return '<article class="card" tabindex="0" role="button" data-id="'+esc(x.r.id)+'" style="--i:'+Math.min(i,14)+'"><div class="ct">'+prods.map(p=>'<span class="pill '+(p==='HSD'?'hsd':'pmg')+'">'+esc(p)+'</span>').join('')+(v.soList?'<span class="pill">SO '+esc(v.soList)+'</span>':'')+'<span class="sp"></span>'+(!dash(v.supply)?'<span class="mono">'+esc(v.supply)+'</span>':'')+'</div>'
+ +'<h3>'+esc(dash(v.lorry)?'Delivery note':v.lorry)+'</h3>'
+ +'<div class="q"><b>'+fmt(v.qtyTotal)+'</b><i>L loaded'+(num(v.cap)?' of '+fmt(num(v.cap)):'')+'</i></div>'
+ +(dl.length?'<div class="dlist">'+dl.slice(0,3).map(d=>'<div><span>'+esc(d.c)+'</span><b>'+fmt(d.q)+' L</b></div>').join('')+(dl.length>3?'<div class="sub">+ '+(dl.length-3)+' more</div>':'')+'</div>':'<div class="sub">No destinations yet</div>')
+ +(meta.length?'<div class="meta">'+meta.map(m=>'<span>'+m+'</span>').join('')+'</div>':'')
+ +dnActs(x.r.id)+'<div class="foot">'+person(v.by)+'<span>'+esc(fT(v.at))+'</span></div></article>'}
+const COLS={master:[['Date',v=>esc(fD(v.date)),0],['Fuel',v=>'<span class="pill '+(v.product==='HSD'?'hsd':v.product==='PMG'?'pmg':'')+'">'+esc(v.product||'')+'</span>',0],['Type',v=>esc(v.orderType||''),0],['Customer',v=>esc(v.customer||''),0],['Lorry',v=>esc(dash(v.lorry)?'':v.lorry),0],['Qty amb (L)',v=>{const m=qtyList(v)[0];return m?fmt(num(m[1])):''},1],['Qty 85°F (L)',v=>{const m=qtyList(v)[0];return m&&m[2]!=null?fmt(m[2]):''},1],['Driver',v=>esc(dash(v.driver)?'':v.driver),0],['Added by',v=>person(v.by),0]],
+ogra:[['Filled',v=>esc(fD(v.date)),0],['T / L',v=>esc(v.tl||''),0],['Station',v=>esc(v.station||''),0],['Carrier',v=>esc(v.carrier||''),0],['Dispatched 85°F (L)',v=>fmt(v.qty85),1],['Received 85°F (L)',v=>fmt(v.rec85),1],['Short 85°F (L)',v=>v.short85==null?'':'<span class="'+(v.short85<0?'neg':'')+'">'+sgn(v.short85)+'</span>',1],['%',v=>v.pct85==null?'':sgn(v.pct85,2),1],['Receipt',v=>esc(v.receipt||''),0],['Added by',v=>person(v.by),0]],
+dn:[['Date',v=>esc(fD(v.date)),0],['SO No.',v=>esc(v.soList||''),0],['Tank Lorry No.',v=>esc(v.lorry||''),0],['Supply Point',v=>esc(v.supply||''),0],['Carriage',v=>esc(dash(v.carriage)?'':v.carriage),0],['Destinations',v=>String(v.nDest),1],['Total Quantity (L)',v=>fmt(v.qtyTotal),1],['Driver',v=>esc(dash(v.driver)?'':v.driver),0],['Added by',v=>person(v.by),0],['Actions',v=>dnActs(v.id),2]]};
+function renderContent(){const k=S.tab,c=$('#content');
+ if(S.nodb){c.innerHTML='<div class="empty"><h2>Records are not available</h2>Open this page while signed in to Claude, then reload it.</div>';return}
+ if(!S.loaded[k]){c.innerHTML='<div class="grid">'+'<div class="sk"></div>'.repeat(6)+'</div>';return}
+ const all=derived(k),l=filtered(k);
+ if(!all.length){c.innerHTML='<div class="empty"><h2>No '+TABS[k].noun+'s yet</h2>'+(canWrite()?'Add the first entry'+(k==='dn'?'.':', or bring in your existing rows from Excel.')+'<div class="row"><button class="b p" type="button" data-a="new">+ New Entry</button>'+(k==='dn'?'':'<button class="b" type="button" data-a="imp">Import From Excel</button>')+'</div>':'Nothing has been entered yet.')+'</div>';return}
+ if(!l.length){c.innerHTML='<div class="empty"><h2>No matches</h2>Try a different search or clear a filter.</div>';return}
+ const sh=l.slice(0,S.limit);let h='';
+ if(S.view==='table'){h='<div class="tw"><table><thead><tr>'+COLS[k].map(a=>'<th class="'+(a[2]===1?'r':'')+'">'+TL(a[0])+'</th>').join('')+'</tr></thead><tbody>'+sh.map(x=>'<tr tabindex="0" data-id="'+esc(x.r.id)+'">'+COLS[k].map(a=>'<td class="'+(a[2]===1?'r':a[2]===2?'ac2':'')+'">'+a[1](x.v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+ else{let cur=null,i=0,grp=[];const flush=()=>{if(cur===null)return;const tot=grp.reduce((a,x)=>a+(k==='master'?qM(x.v):k==='dn'?x.v.qtyTotal:(x.v.rec85||0)),0);
+   h+='<div class="day"><h2>'+esc(fD(cur,true))+'</h2><span>'+grp.length+' '+TABS[k].noun+(grp.length===1?'':'s')+' · '+fmt(tot)+(k==='dn'?' L loaded':' L at 85°F'+(k==='ogra'?' received':''))+'</span></div><div class="grid">'+grp.map((x,j)=>(k==='master'?cardM:k==='dn'?cardD:cardO)(x,j)).join('')+'</div>'};
+  for(const x of sh){const d=String(x.v.date||'')||'';if(d!==cur){flush();cur=d;grp=[]}grp.push(x)}flush()}
+ if(l.length>sh.length)h+='<button class="b more" type="button" data-a="more">Show '+Math.min(120,l.length-sh.length)+' more of '+(l.length-sh.length)+' remaining</button>';
+ c.innerHTML=h;hydrate(c)}
+function render(){renderHead();renderBan();renderTools();if(S.loaded[S.tab]||S.nodb)renderStats();else{if(S.statTab!==S.tab)buildStats()}renderContent()}
+/* ---------- Manual Delivery Note: A4 view and PDF ---------- */
+const MDN_IMG={logo:'data:image/png;base64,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',urdu:'data:image/png;base64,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'};
+const PW=595.28,PH=841.89,MX=40,CW=PW-2*MX,CWD=[78,78,78,78,78,125],CXS=CWD.reduce((a,w,i)=>(a.push(i?a[i-1]+CWD[i-1]:0),a),[]);
+const mdnCv=document.createElement('canvas').getContext('2d');
+const mdnW=(t,s,b)=>{mdnCv.font=(b?'bold ':'')+s+'px "Times New Roman",Times,"Liberation Serif",serif';return mdnCv.measureText(t).width};
+const san=t=>String(t==null?'':t).replace(/[^\x20-\x7e\xa0-\xff\n]/g,'?');
+const dmy=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(s||'');return m?m[3]+'-'+m[2]+'-'+m[1].slice(2):(s||'')};
+const n2=v=>{const n=num(v);return n==null?'':n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
+const n0=v=>{const n=num(v);return n==null?'':n.toLocaleString('en-US',{maximumFractionDigits:2})};
+function mdnWrap(t,w,s,b){const out=[];for(const para of san(t).split('\n')){let cur='';for(const word of para.split(/\s+/).filter(Boolean)){const tr=cur?cur+' '+word:word;if(cur&&mdnW(tr,s,b)>w){out.push(cur);cur=word}else cur=tr}out.push(cur)}return out}
+function mdnPages(row){
+ const ds=(Array.isArray(row.dests)&&row.dests.length)?row.dests:[{lines:[]}],pages=[];
+ ds.forEach((d,di)=>{const ops=[],X=i=>MX+CXS[i];
+  const R=(x,y,w,h,fill)=>ops.push({k:'r',x,y,w,h,fill});
+  const T=(t,x,y,w,h,o={})=>{t=san(t);if(!t)return;let s=o.s||10;const pad=o.pad==null?3:o.pad;while(s>6&&mdnW(t,s,o.b)>w-2*pad)s-=.5;ops.push({k:'t',t,x,y,w,h,s,b:!!o.b,a:o.a||'l',i:!!o.i,pad,top:!!o.top})};
+  const lines=(t,x,y,w,h,o={})=>{const s=o.s||10,lh=s*1.25,L=mdnWrap(t,w-6,s,o.b);L.forEach((ln,j)=>T(ln,x,y+3+j*lh,w,lh,Object.assign({},o,{s})))};
+  const cell=(t,x,y,w,h,o={})=>{R(x,y,w,h,o.fill);T(t,x,y,w,h,o)};
+  const G='#d9d9d9',cust=String(d.cust||''),m=/^(.*?)\s+-\s+([A-Za-z]{1,3}-\d+)\s*$/.exec(cust),cname=m?m[1]:cust,ccode=m?m[2]:'';
+  const so=d.so||(di===0&&row.so?row.so:'');
+  ops.push({k:'i',src:'logo',x:MX,y:24,w:58,h:59});
+  T('Euro Oil (Pvt) Limited',MX,26,CW,28,{s:22,b:1,a:'c'});
+  T('2nd Floor, Fountain Avenue Building 64-A Main boulevard, Gulberg Lahore, Pakistan +92-42-35253501-05',MX,56,CW,12,{s:8,a:'c'});
+  T('M-Delivery Note',MX,74,CW,20,{s:14,b:1,a:'c'});
+  T('Page '+(di+1)+' of '+ds.length,X(4),30,CWD[4]+CWD[5],12,{s:8,a:'r'});
+  T('Date:',X(4),100,CWD[4],18,{s:10,b:1});cell(dmy(row.date),X(5),100,CWD[5],18,{s:10,a:'c'});
+  const pair=(y,l1,v1,l2,v2)=>{T(l1,X(0),y,CWD[0],20,{s:10,b:1,pad:0});cell(v1,X(1),y,CWD[1]+CWD[2],20,{s:10,b:1,a:'c'});T(l2,X(4),y,CWD[4],20,{s:10,b:1,pad:0});cell(v2,X(5),y,CWD[5],20,{s:10,a:'c'})};
+  pair(124,'Supply Point:',row.supply,'Sale Order No:',so);
+  pair(150,'Tank Lorry No:',row.lorry,'Dip Chart No:',row.dipNo);
+  pair(176,'Carriage:',row.carriage,'Dip Chart Expiry:',dmy(row.dipExp));
+  pair(202,'Customer/Destination:',cname,'Customer Code:',ccode);
+  T('Customer Address:',X(0),228,CWD[0],34,{s:10,b:1,pad:0});R(X(1),228,CW-CWD[0],34);lines(d.addr||'',X(1),228,CW-CWD[0],34,{s:9.5,b:1});
+  /* products */
+  const sum=p=>(d.lines||[]).reduce((a,l)=>a+(l.prod===p?(num(l.qty)||0):0),0),y0=272;
+  ['Sr #','Product Description','Quantity','Temp','Density'].forEach((h,i)=>cell(h,X(i),y0,CWD[i],18,{s:10,b:1,a:'c',fill:G}));
+  ['HSD','PMG'].forEach((p,j)=>{const y=y0+18+j*25.5,q=sum(p);cell(String(j+1),X(0),y,CWD[0],25.5,{s:12,b:1,a:'c'});cell(p,X(1),y,CWD[1],25.5,{s:12,a:'c'});cell(q?n2(q):'',X(2),y,CWD[2],25.5,{s:11,a:'c'});cell(q?n0(row.temp):'',X(3),y,CWD[3],25.5,{s:11,a:'c'});cell(q&&num(row.density)!=null?num(row.density).toFixed(3):'',X(4),y,CWD[4],25.5,{s:11,a:'c'})});
+  ops.push({k:'i',src:'urdu',x:X(5),y:y0,w:CWD[5],h:69});
+  /* dispatch details */
+  T('Dispatch Details',X(0),345,200,14,{s:10,b:1,pad:0});
+  ['Ch #','Product','Ref Dip','Product Dip','Quantity'].forEach((h,i)=>cell(h,X(i),360,CWD[i],18,{s:10,b:1,a:'c',fill:G}));cell('Driver Acknowledgement',X(5),360,CWD[5],18,{s:9,b:1,a:'c',fill:G});
+  for(let j=0;j<5;j++){const l=(d.lines||[])[j]||{},y=378+j*25;cell(String(j+1),X(0),y,CWD[0],25,{s:12,b:1,a:'c'});cell(l.prod||'',X(1),y,CWD[1],25,{s:11,a:'c'});cell(n0(l.ref),X(2),y,CWD[2],25,{s:11,a:'c'});cell(n0(l.dip),X(3),y,CWD[3],25,{s:11,a:'c'});cell(n0(l.qty),X(4),y,CWD[4],25,{s:11,a:'c'})}
+  R(X(5),378,CWD[5],125);T('Name: '+(row.driver||''),X(5),380,CWD[5],18,{s:9,b:1});T('CNIC: '+(row.cnic||''),X(5),410,CWD[5],18,{s:9,b:1});T('Signature:',X(5),462,CWD[5],18,{s:9,b:1});
+  /* seals */
+  T('Seal Nos:',X(0),508,120,14,{s:10,b:1,pad:0});
+  const sy=523;T('From:',X(0),sy,CWD[0]-4,20,{s:10,b:1,a:'r',pad:0});cell(row.sealFrom==null?'':String(row.sealFrom),X(1),sy,CWD[1],20,{s:10,a:'c'});T('To:',X(2),sy,CWD[2]-4,20,{s:10,b:1,a:'r',pad:0});cell(row.sealTo==null?'':String(row.sealTo),X(3),sy,CWD[3],20,{s:10,a:'c'});T('Total:',X(4),sy,CWD[4]-4,20,{s:10,b:1,a:'r',pad:0});cell(row.sealQty==null?'':String(row.sealQty),X(5),sy,CWD[5],20,{s:10,a:'c'});
+  /* receiving */
+  T('Receiving Details',X(0),550,200,14,{s:10,b:1,pad:0});
+  ['Ch #','Product R- Dip','Quantity','Temp','Density','Short / Excess'].forEach((h,i)=>cell(h,X(i),565,CWD[i],18,{s:10,b:1,a:'c',fill:G}));
+  for(let j=0;j<5;j++){const y=583+j*21;cell(String(j+1),X(0),y,CWD[0],21,{s:11,b:1,a:'c'});for(let i=1;i<6;i++)R(X(i),y,CWD[i],21)}
+  /* sign-off */
+  T('For Euro Oil (PVT) Limited',X(0),692,260,14,{s:10,b:1,pad:0});T('Site Acknowledgement',X(4),692,CWD[4]+CWD[5],14,{s:10,b:1,a:'r',pad:0});
+  const fy=708,fh=38;
+  cell('Prepared By :',X(0),fy,CWD[0],fh,{s:10,b:1,a:'c'});R(X(1),fy,CWD[1]+CWD[2],fh);T('Signature:',X(1),fy+2,CWD[1]+CWD[2],12,{s:8.5,b:1});
+  R(X(0),fy+fh+4,CWD[0],fh);T('Approved By:',X(0),fy+fh+10,CWD[0],12,{s:10,b:1,a:'c',pad:0});T('Location Incharge',X(0),fy+fh+22,CWD[0],12,{s:8.5,a:'c',pad:0});R(X(1),fy+fh+4,CWD[1]+CWD[2],fh);T('Signature & Stamp:',X(1),fy+fh+6,CWD[1]+CWD[2],12,{s:8.5,b:1});
+  R(X(4),fy,CWD[4]+CWD[5],fh);T('Site Incharge Name:',X(4),fy+2,CWD[4]+CWD[5],12,{s:8.5,b:1});R(X(4),fy+fh+4,CWD[4]+CWD[5],fh);T('Signature & Stamp:',X(4),fy+fh+6,CWD[4]+CWD[5],12,{s:8.5,b:1});
+  T('In Time:________________Out Time:_______________',X(0),fy+2*fh+10,260,14,{s:9,pad:0});T('In Time:________________Out Time:_______________',X(4),fy+2*fh+10,CWD[4]+CWD[5],14,{s:9,pad:0});
+  pages.push(ops)});
+ return pages}
+function mdnPageHTML(ops){let h='';for(const o of ops){const p='left:'+o.x+'px;top:'+o.y+'px;width:'+o.w+'px;height:'+o.h+'px;';
+  if(o.k==='r')h+='<i class="mr" style="'+p+(o.fill?'background:'+o.fill:'')+'"></i>';
+  else if(o.k==='i')h+='<img class="mi" alt="" src="'+MDN_IMG[o.src]+'" style="'+p+'">';
+  else h+='<b class="mt'+(o.b?' bd':'')+(o.i?' it':'')+'" style="'+p+'font-size:'+o.s+'px;line-height:'+o.h+'px;text-align:'+({l:'left',c:'center',r:'right'}[o.a])+';padding:0 '+o.pad+'px">'+esc(o.t)+'</b>'}
+ return '<div class="mpg">'+h+'</div>'}
+let mvRow=null;
+function mdnFit(){const box=$('#mvb');if(!box)return;const s=Math.min(1,(box.clientWidth-24)/PW);box.querySelectorAll('.mpw').forEach(w=>{w.style.width=PW*s+'px';w.style.height=PH*s+'px';w.firstChild.style.transform='scale('+s+')'})}
+function viewDn(id){const x=derived('dn').find(y=>y.r.id===id);if(!x)return;mvRow=x.r;const pages=mdnPages(x.r);
+ $('#mvt').textContent='Manual Delivery Note · '+(x.r.lorry||'No lorry')+' · '+pages.length+(pages.length===1?' page':' pages');
+ $('#mvb').innerHTML=pages.map(p=>'<div class="mpw">'+mdnPageHTML(p)+'</div>').join('');$('#mv').hidden=false;document.body.classList.add('mvon');mdnFit();$('#mvb').scrollTop=0}
+function closeMv(){$('#mv').hidden=true;document.body.classList.remove('mvon');mvRow=null}
+async function printDn(){if(!mvRow)return;const L=window.PDFLib;if(!L){toast('The PDF tool could not load. Check your connection.');return}if(!DL){toast('Saving files is not available in this view');return}
+ const btn=$('#mvp');btn.disabled=true;try{const doc=await L.PDFDocument.create(),fr=await doc.embedFont(L.StandardFonts.TimesRoman),fb=await doc.embedFont(L.StandardFonts.TimesRomanBold),fi=await doc.embedFont(L.StandardFonts.TimesRomanItalic);
+  const b64=u=>Uint8Array.from(atob(u.split(',')[1]),c=>c.charCodeAt(0)),im={logo:await doc.embedPng(b64(MDN_IMG.logo)),urdu:await doc.embedPng(b64(MDN_IMG.urdu))},blk=L.rgb(0,0,0);
+  for(const ops of mdnPages(mvRow)){const pg=doc.addPage([PW,PH]);
+   for(const o of ops){const y=PH-o.y-o.h;
+    if(o.k==='r'){pg.drawRectangle({x:o.x,y,width:o.w,height:o.h,borderWidth:.7,borderColor:blk,color:o.fill?L.rgb(.85,.85,.85):undefined})}
+    else if(o.k==='i')pg.drawImage(im[o.src],{x:o.x,y,width:o.w,height:o.h});
+    else{const f=o.b?fb:o.i?fi:fr,w=f.widthOfTextAtSize(o.t,o.s),x=o.a==='c'?o.x+(o.w-w)/2:o.a==='r'?o.x+o.w-o.pad-w:o.x+o.pad;pg.drawText(o.t,{x,y:y+o.h/2-o.s*.32,size:o.s,font:f,color:blk})}}}
+  const bytes=await doc.save(),nm='MDN_'+String(mvRow.lorry||'note').replace(/[^\w-]+/g,'_')+'_'+String(mvRow.date||'').replace(/[^\d-]/g,'')+'.pdf';
+  await DL.save({filename:nm,data:bytes})}catch(e){if(!e||e.code!=='declined')toast('Could not create the PDF')}finally{btn.disabled=false}}
+let rmArm=null;
+async function rmDn(b){const id=b.dataset.id;if(rmArm!==id){rmArm=id;const t=b.textContent;b.textContent='Tap again';setTimeout(()=>{if(rmArm===id)rmArm=null;if(b.isConnected)b.textContent=t},3500);return}
+ rmArm=null;try{await db.collection('dn').doc(id).delete();toast('Delivery note removed')}catch(e){wfail(e)}}
+const dnActs=id=>'<div class="acts"><button type="button" class="sm" data-a="dnview" data-id="'+esc(id)+'">View</button>'+(canWrite()?'<button type="button" class="sm" data-a="dnedit" data-id="'+esc(id)+'">Edit</button>':'')+(canDel()?'<button type="button" class="sm dg" data-a="dnrm" data-id="'+esc(id)+'">Remove</button>':'')+'</div>';
+/* ---------- drawer ---------- */
+function destHTML(d,i,ro){d=d||blankDest();const L=d.lines||[],dis=ro?' disabled':'';let rows='';
+ for(let j=0;j<5;j++){const q=L[j]||{},n=(c,v)=>'<input class="'+c+'" type="number" step="any" inputmode="decimal" aria-label="'+({dref:'Ref dip',ddip:'Product dip',dqty:'Quantity'}[c])+', chamber '+(j+1)+'" value="'+esc(v??'')+'"'+dis+'>';
+  rows+='<div class="ltr"><span class="cn">'+(j+1)+'</span><select class="dprod" aria-label="Product, chamber '+(j+1)+'"'+dis+'><option></option><option'+(q.prod==='HSD'?' selected':'')+'>HSD</option><option'+(q.prod==='PMG'?' selected':'')+'>PMG</option></select>'+n('dref',q.ref)+n('ddip',q.dip)+n('dqty',q.qty)+'</div>'}
+ return '<section class="fs dest" data-di="'+i+'"><div class="dhd"><h4>Destination '+(i+1)+'</h4>'+(ro?'':'<button type="button" class="sm" data-a="rmdest" data-i="'+i+'">Remove</button>')+'</div>'
+  +'<div class="g"><div><label>Sale Order No.</label><input class="dso" autocomplete="off" value="'+esc(d.so||'')+'"'+dis+'></div><div class="wide"><label>Customer Name-Code</label><div class="acw"><input class="dcust" role="combobox" aria-autocomplete="list" autocomplete="off" placeholder="Start typing a name or code" value="'+esc(d.cust||'')+'"'+dis+'><div class="ac" role="listbox" hidden></div></div></div>'
+  +'<div class="wide"><label>Customer Address</label><input class="daddr" autocomplete="off" value="'+esc(d.addr||'')+'"'+dis+'></div></div>'
+  +'<div class="ltw"><div class="lt"><div class="lth"><span>Chamber #</span><span>Product</span><span>Ref Dip</span><span>Product Dip</span><span>Quantity</span></div>'+rows+'</div></div><div class="dtot">Destination Total <b data-dtot>0</b> L</div></section>'}
+function destsHTML(row,ro){let ds=(Array.isArray(row.dests)&&row.dests.length)?row.dests:[blankDest()];if(row.so&&!ds.some(d=>d.so)){ds=ds.slice();ds[0]=Object.assign({},ds[0],{so:String(row.so)})}
+ return '<div id="dests">'+ds.map((d,i)=>destHTML(d,i,ro)).join('')+'</div><div class="dfoot"><span>Total <b id="dnTot">0</b> L<span id="dnCap"></span></span>'+(ro?'':'<button type="button" class="b" data-a="adddest" id="adddest">+ Add Destination</button>')+'</div>'}
+function collectDests(){return [...document.querySelectorAll('#dests .dest')].map(sec=>({cust:sec.querySelector('.dcust').value.trim(),addr:sec.querySelector('.daddr').value.trim(),so:sec.querySelector('.dso').value.trim(),lines:[...sec.querySelectorAll('.ltr')].map(r=>{const g=c=>{const v=r.querySelector(c).value;return v!==''&&!isNaN(+v)?+v:''};return {prod:r.querySelector('.dprod').value,ref:g('.dref'),dip:g('.ddip'),qty:g('.dqty')}})}))}
+function updDests(){if(S.tab!=='dn')return;let all=0,n=0;document.querySelectorAll('#dests .dest').forEach(sec=>{n++;let t=0;sec.querySelectorAll('.dqty').forEach(i=>{t+=num(i.value)||0});all+=t;const e=sec.querySelector('[data-dtot]');if(e)e.textContent=fmt(t)});
+ const secs=[...document.querySelectorAll('#dests .dest')],rw=sec=>[...sec.querySelectorAll('.ltr')],used=r=>[...r.querySelectorAll('select,input')].some(i=>i.value!=='');
+ for(let j=0;j<5;j++){const own=secs.findIndex(sec=>rw(sec)[j]&&used(rw(sec)[j]));secs.forEach((sec,di)=>{const r=rw(sec)[j];if(!r)return;const lk=own!==-1&&own!==di;r.classList.toggle('lk',lk);r.querySelectorAll('select,input').forEach(i=>{i.disabled=lk||!canWrite()});r.title=lk?'Chamber '+(j+1)+' is used in Destination '+(own+1):''})}
+ const e=$('#dnTot');if(e)e.textContent=fmt(all);const cap=num(($('#f_cap')||{}).value),c=$('#dnCap');if(c){c.textContent=cap?' of '+fmt(cap)+' L capacity':'';c.className=cap&&all>cap?'neg':''}const a=$('#adddest');if(a)a.disabled=n>=5}
+function reDests(ds){$('#dests').innerHTML=ds.map((d,i)=>destHTML(d,i,!canWrite())).join('');updDests()}
+function addDest(){const ds=collectDests();if(ds.length>=5){toast('A delivery note has up to 5 destinations.');return}ds.push(blankDest());reDests(ds);const l=document.querySelectorAll('#dests .dcust');l[l.length-1].focus()}
+function rmDest(i){const ds=collectDests();ds.splice(i,1);if(!ds.length)ds.push(blankDest());reDests(ds)}
+function lastAddr(c){const k=c.toLowerCase();for(const x of derived('dn'))for(const d of (x.v.dests||[]))if(d.cust&&d.cust.toLowerCase()===k&&d.addr)return d.addr;return ''}
+function dlOpts(k){let h='';for(const f of TABS[k].fields)if(f.dl){let vals=[...new Set(derived(k).map(x=>x.v[f.k]).filter(v=>!dash(v)).map(String))];
+  if(f.k==='supply')vals=[...new Set(getSup().concat(vals))];if(k==='dn'&&(f.k==='lorry'||f.k==='driver'))vals=[...new Set(vals.concat(derived('master').map(x=>x.v[f.k]).filter(v=>!dash(v)).map(String)))];if(f.k==='custCode')vals=[...new Set(S.cust.map(c=>c.c).filter(Boolean).concat(vals))];vals=vals.slice(0,500);h+='<datalist id="dl_'+f.k+'">'+vals.map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>'}return h}
+function formHTML(k,row,ro){const T=TABS[k];let h='',g=null;
+ for(const f of T.fields){if(f.g!==g){if(g!==null)h+='</div></section>';h+='<section class="fs"><h4>'+esc(f.g)+'</h4><div class="g">';g=f.g}
+  const v=esc(row[f.k]??''),id='f_'+f.k,dis=ro?' disabled':'';let inp;
+  if(f.c)inp='<input class="calc" id="'+id+'" readonly tabindex="-1">';
+  else if(f.t==='sel')inp='<select id="'+id+'" data-k="'+f.k+'"'+dis+'><option></option>'+(row[f.k]&&!dash(row[f.k])&&!f.o.includes(row[f.k])?f.o.concat([row[f.k]]):f.o).map(o=>'<option'+(o===row[f.k]?' selected':'')+'>'+esc(o)+'</option>').join('')+'</select>';
+  else if(f.t==='date')inp='<input type="date" id="'+id+'" data-k="'+f.k+'" value="'+v+'"'+dis+'>';
+  else if(f.t==='num')inp='<input type="number" step="any" inputmode="decimal" id="'+id+'" data-k="'+f.k+'" value="'+v+'"'+dis+'>';
+  else if(f.now)inp='<div class="rw"><input id="'+id+'" data-k="'+f.k+'" value="'+v+'"'+dis+'>'+(ro?'':'<button type="button" class="b" data-now="'+id+'">Now</button>')+'</div>';
+  else if(f.k==='customer'||f.k==='custCode')inp='<div class="acw"><input id="'+id+'" data-k="'+f.k+'" value="'+v+'" role="combobox" aria-autocomplete="list" aria-controls="ac_'+f.k+'" autocomplete="off" placeholder="'+(f.k==='customer'?'Start typing a name or code':'Type a code or pick a customer')+'"'+dis+'><div class="ac" id="ac_'+f.k+'" role="listbox" hidden></div></div>';
+  else inp='<input id="'+id+'" data-k="'+f.k+'" value="'+v+'"'+(f.dl?' list="dl_'+f.k+'" autocomplete="off"':'')+dis+'>';
+  h+='<div'+(f.k==='customer'?' class="wide"':'')+(S.tab==='master'&&QS[f.k]?' data-q="1"':'')+'><label for="'+id+'">'+esc(f.l)+(f.c?' (Auto)':'')+'</label>'+inp+'</div>'}
+ return h+'</div></section>'}
+function openDr(id){const k=S.tab,T=TABS[k],ro=!canWrite();S.editId=id||null;
+ const x=id?derived(k).find(y=>y.r.id===id):null;if(id&&!x)return;const row=x?x.r:T.def();
+ const title=id?(k==='master'?(row.customer||'Dispatch'):k==='dn'?(row.lorry||'Delivery Note'):(row.tl||'Report')):TL('New '+T.noun);
+ let h='<div class="dh"><div><h2>'+esc(title)+'</h2><p>'+(id?(ro?'View only':'Edit entry'):T.name)+'</p></div><button class="x" type="button" data-a="close" aria-label="Close">×</button></div>'
+  +'<form id="fm" class="db" autocomplete="off">'+formHTML(k,row,ro)+(k==='dn'?destsHTML(row,ro):'')
+  +(id?'<div class="audit"><span>Added by '+person(row.by)+(row.at?' · '+esc(fT(row.at)):'')+'</span>'+(row.uat&&row.uat!==row.at?'<span>Last edited by '+person(row.uby)+' · '+esc(fT(row.uat))+'</span>':'')+'</div>':'')+dlOpts(k)+'</form>'
+  +'<div class="df">'+(id&&canDel()?'<button type="button" class="b dg" id="del">Delete</button>':'')+'<span class="sp"></span><button type="button" class="b" data-a="close">'+(ro?'Close':'Cancel')+'</button>'+(ro?'':'<button type="submit" form="fm" class="b p" id="sv">Save</button>')+'</div>';
+ const dr=$('#dr');dr.innerHTML=h;dr.classList.add('on');$('#sc').classList.add('on');upd();hydrate(dr);
+ if(!id&&!ro){const f=$('#f_'+(k==='master'?'customer':k==='dn'?'lorry':'tl'));if(f)setTimeout(()=>f.focus(),260)}}
+function closeDr(){$('#dr').classList.remove('on');$('#sc').classList.remove('on');S.editId=null;S.teamOpen=false}
+function collect(){const o={};if(S.tab==='dn')o.dests=collectDests().filter(d=>d.so||d.cust||d.addr||d.lines.some(l=>l.prod||l.ref!==''||l.dip!==''||l.qty!==''));for(const f of TABS[S.tab].fields){if(f.c)continue;const el=$('#f_'+f.k);if(!el)continue;let v=el.value;if(S.tab==='master'&&QS[f.k]){const w=el.closest('[data-q]');if(w&&w.hidden)v=''}if(f.t==='num'&&v!==''&&!isNaN(+v))v=+v;o[f.k]=v}return o}
+function applyQ(){if(S.tab!=='master')return;const p=($('#f_product')||{}).value,t=($('#f_orderType')||{}).value;
+ for(const k in QS){const el=$('#f_'+k);if(!el)continue;const w=el.closest('[data-q]');if(w)w.hidden=!(p===QS[k][0]&&!!t&&((t==='Redirect')===!!QS[k][1]))}}
+function upd(){applyQ();updDests();const T=TABS[S.tab],c=T.calc(collect());for(const f of T.fields)if(f.c){const el=$('#f_'+f.k);if(el)el.value=c[f.k]==null?'':(typeof c[f.k]==='number'?c[f.k].toLocaleString('en-US',{maximumFractionDigits:f.k.match(/pct|tdiff|oneDeg/)?3:2}):c[f.k])}}
+async function save(){if(S.saving||!db)return;S.saving=true;const k=S.tab,vals=collect(),now=Date.now();
+ try{if(S.editId){const o=S.rows[k].find(r=>r.id===S.editId)||{};if(k==='ogra'&&o.recAmb!=null&&vals.recAmb===undefined)vals.recAmb=o.recAmb;await db.collection(k).doc(S.editId).set(Object.assign(vals,{by:o.by==null?null:o.by,at:o.at||now,uby:S.myId,uat:now}))}
+  else await db.collection(k).doc().set(Object.assign(vals,{by:S.myId,at:now,uby:S.myId,uat:now}));
+  closeDr();toast('Saved')}catch(e){wfail(e)}finally{S.saving=false}}
+let delArm=0;
+async function del(b){if(!delArm){delArm=1;b.textContent='Tap again to delete';setTimeout(()=>{delArm=0;if(b.isConnected)b.textContent='Delete'},3500);return}
+ delArm=0;try{await db.collection(S.tab).doc(S.editId).delete();closeDr();toast('Entry deleted')}catch(e){wfail(e)}}
+/* ---------- customer suggestions, lists, supply point ---------- */
+let poolK=null,poolV=[],acI=-1,acL=[],acEl=null;
+const sq=t=>String(t).toLowerCase().replace(/[^a-z0-9]/g,'');
+function custPool(){derived('master');const key=[S.cust,S.custDoc,S.cache.master.src];if(poolK&&poolK[0]===key[0]&&poolK[1]===key[1]&&poolK[2]===key[2])return poolV;
+ const m=new Map(),names=new Set(),add=(n,c,a)=>{n=String(n).trim();c=String(c==null?'':c).trim();if(!n)return;const k=n.toLowerCase()+'|'+c.toLowerCase();if(!m.has(k)){m.set(k,{n,c,a:String(a||'').trim()});names.add(n.toLowerCase())}};
+ (S.custDoc?S.cust:BP).forEach(x=>add(x.n,x.c,x.a));
+ derived('master').forEach(x=>{const n=x.v.customer;if(dash(n)||names.has(String(n).trim().toLowerCase()))return;add(n,dash(x.v.custCode)?'':x.v.custCode)});
+ poolK=key;poolV=[...m.values()];return poolV}
+function matchCust(text,key){const toks=String(text).toLowerCase().split(/\s+/).map(sq).filter(Boolean);if(!toks.length)return [];const q=toks.join('');
+ const sc=x=>{const n=sq(x.n),c=sq(x.c),a=key==='custCode'?c:n,b=key==='custCode'?n:c;return a.startsWith(q)?0:b.startsWith(q)?1:2};
+ return custPool().filter(x=>{const h=sq(x.n+x.c);return toks.every(t=>h.includes(t))}).sort((a,b)=>sc(a)-sc(b)||a.n.localeCompare(b.n)||a.c.localeCompare(b.c)).slice(0,10)}
+function acShowD(el){acEl=el;const box=el.nextElementSibling;acL=matchCust(el.value,'customer');acI=acL.length?0:-1;
+ box.innerHTML=acL.map((x,i)=>'<div class="opt'+(i===0?' on':'')+'" role="option" data-i="'+i+'"><span class="nm1">'+esc(x.n)+'</span><span class="oc">'+esc(x.c||'no code')+'</span></div>').join('');box.hidden=!acL.length}
+function acShow(key){acEl=null;const el=$('#f_'+key),box=$('#ac_'+key);if(!el||!box)return;acL=matchCust(el.value,key);acI=acL.length?0:-1;
+ box.innerHTML=acL.map((x,i)=>'<div class="opt'+(i===0?' on':'')+'" role="option" data-i="'+i+'"><span class="nm1">'+esc(x.n)+'</span><span class="oc">'+esc(x.c||'no code')+'</span></div>').join('');box.hidden=!acL.length}
+function acPick(i){const x=acL[i];if(!x)return;if(acEl&&acEl.classList.contains('dcust')){const el=acEl;el.value=x.n+(x.c?' - '+x.c:'');document.querySelectorAll('.ac').forEach(b=>b.hidden=true);const ad=el.closest('.dest').querySelector('.daddr');{const a=x.a||(ad.value.trim()?'':lastAddr(el.value));if(a)ad.value=a}updDests();return}$('#f_customer').value=x.n;const c=$('#f_custCode');if(c)c.value=x.c;document.querySelectorAll('.ac').forEach(b=>b.hidden=true);upd()}
+function parseCust(t){const seen=new Set(),out=[];String(t).split(/\r?\n/).forEach(l=>{l=l.trim();if(!l)return;let n=l,c='',a='';
+ if(l.includes('\t')){const p=l.split('\t');n=p[0].trim();c=(p[1]||'').trim();a=(p[2]||'').trim()}else{const i=l.lastIndexOf(',');if(i>0){n=l.slice(0,i).trim();c=l.slice(i+1).trim()}}
+ const kk=n.toLowerCase()+'|'+c.toLowerCase();if(!n||seen.has(kk))return;seen.add(kk);out.push({n,c,a})});return out}
+const custLines=a=>a.map(x=>x.a?x.n+'\t'+x.c+'\t'+x.a:x.n+(x.c?', '+x.c:'')).join('\n');
+function openLists(){if(!db)return;S.editId=null;const ed=S.edit||S.owner,w=canWrite();
+ const opts=[...new Set(getSup().concat(S.mySup?[S.mySup]:[]))];
+ let h='<div class="dh"><div><h2>Lists and my supply point</h2><p>Used for suggestions and defaults</p></div><button class="x" type="button" data-a="close" aria-label="Close">×</button></div><div class="db">';
+ if(ed)h+='<section class="fs"><h4>Customers and codes</h4><p class="hint">One customer per line as: Name, Code. To include an address, paste three columns copied from Excel (Name, Code, Address). Suggestions show the code, and the address fills in on the Manual Delivery Note.</p><textarea class="ta" id="l_cust" spellcheck="false">'+esc(custLines(S.custDoc?S.cust:BP))+'</textarea></section>'
+ +'<section class="fs"><h4>Supply points</h4><p class="hint">One supply point per line.</p><textarea class="ta" id="l_sup" spellcheck="false" style="min-height:120px">'+esc(getSup().join('\n'))+'</textarea>'
+ +'<div class="ar2"><button type="button" class="b" id="addseen">Add names from existing entries</button><button type="button" class="b p" id="savelists">Save lists</button></div></section>';
+ else h+='<p class="sub" style="margin-top:12px">Only editors can change the customer and supply point lists.</p>';
+ h+='</div>';const dr=$('#dr');dr.innerHTML=h;dr.classList.add('on');$('#sc').classList.add('on')}
+function addSeen(){const ta=$('#l_cust');if(ta){const have=parseCust(ta.value),names=new Set(have.map(x=>x.n.toLowerCase()+'|'+x.c.toLowerCase()));custPool().forEach(x=>{if(!names.has(x.n.toLowerCase()+'|'+x.c.toLowerCase()))have.push(x)});ta.value=custLines(have)}
+ const ts=$('#l_sup');if(ts){const have=ts.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean),set=new Set(have.map(s=>s.toLowerCase()));derived('master').forEach(x=>{const s=x.v.supply;if(!dash(s)&&!set.has(String(s).toLowerCase())){set.add(String(s).toLowerCase());have.push(String(s))}});ts.value=have.join('\n')}}
+async function saveLists(){const items=parseCust($('#l_cust').value),sup=[...new Set($('#l_sup').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
+ if(JSON.stringify(items).length>240000){toast('The customer list is too large to save. Remove names you no longer use.');return}
+ try{await db.doc('lists/customers').set({items});await db.doc('lists/supply').set({items:sup});closeDr();toast('Saved '+items.length+' customers and '+sup.length+' supply points')}catch(e){wfail(e)}}
+function openTeam(){S.teamOpen=true;S.editId=null;drawTeam();$('#dr').classList.add('on');$('#sc').classList.add('on')}
+function drawTeam(){const locs=getSup(),ids=S.people.slice().sort((x,y)=>(S.assign[x]?1:0)-(S.assign[y]?1:0)),un=ids.filter(i=>!S.assign[i]).length;
+ let h='<div class="dh"><div><h2>Team and Locations</h2><p>'+(ids.length?ids.length+' '+(ids.length===1?'person':'people')+(un?' · '+un+' without a location':' · all assigned'):'Nobody yet')+'</p></div><button class="x" type="button" data-a="close" aria-label="Close">×</button></div><div class="db"><section class="fs"><p class="hint">Each person signs in with their own Claude account. Pick the location they work from. It becomes the default supply point on their new dispatches, and they can still change it on any entry.</p>';
+ if(!ids.length)h+='<p class="sub">People appear here after they sign in for the first time with Contributor or Editor access. The administrator creates logins in Supabase.</p>';
+ h+=ids.map(id=>{const cur=S.assign[id]||'',o=cur&&!locs.includes(cur)?locs.concat([cur]):locs;return '<div class="prow'+(cur?'':' un')+'">'+person(id)+(id===S.myId?'<span class="pill">You</span>':'')+'<select data-pid="'+esc(id)+'" aria-label="Location"><option value="">Unassigned</option>'+o.map(x=>'<option'+(x===cur?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div>'}).join('');
+ h+='</section></div><div class="df"><span class="sp"></span><button type="button" class="b" data-a="close">Done</button></div>';
+ const dr=$('#dr');dr.innerHTML=h;hydrate(dr)}
+function refreshTeam(){if(S.teamOpen&&!(document.activeElement&&document.activeElement.matches&&document.activeElement.matches('#dr select')))drawTeam()}
+async function setLoc(pid,v){try{if(v)await db.doc('assign/'+pid).set({loc:v});else await db.doc('assign/'+pid).delete();toast(v?'Location saved':'Location removed')}catch(e){wfail(e);refreshTeam()}}
+/* ---------- events ---------- */
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;S.limit=120;S.fp=S.ft=S.fr='';location.hash=HASH[S.tab];refresh()});
+addEventListener('hashchange',()=>{const t=fromHash();if(t!==S.tab){S.tab=t;refresh()}});
+$('#q').oninput=e=>{S.q=e.target.value;S.limit=120;refresh()};
+$('#mon').onchange=e=>{S.month=e.target.value;S.limit=120;refresh()};
+$('#vw').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.view=b.dataset.v;lsSet('eopl_view',S.view);refresh()};
+$('#chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;const g=b.parentElement.dataset.g;S[g]=b.dataset.val;S.limit=120;refresh()};
+$('#add').onclick=()=>openDr(null);
+
+$('#lst').onclick=()=>{$('#pop').hidden=true;openLists()};
+$('#team').onclick=()=>{$('#pop').hidden=true;openTeam()};
+$('#mm').onclick=e=>{e.stopPropagation();$('#pop').hidden=!$('#pop').hidden};
+document.addEventListener('click',e=>{if(!e.target.closest('.menu'))$('#pop').hidden=true});
+$('#content').addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a){if(a.dataset.a==='new')openDr(null);else if(a.dataset.a==='imp')$('#file').click();else if(a.dataset.a==='more'){S.limit+=120;refresh()}else if(a.dataset.a==='dnview')viewDn(a.dataset.id);else if(a.dataset.a==='dnedit')openDr(a.dataset.id);else if(a.dataset.a==='dnrm')rmDn(a);return}
+ const r=e.target.closest('[data-id]');if(r){if(S.tab==='dn')viewDn(r.dataset.id);else openDr(r.dataset.id)}});
+$('#content').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('article[data-id],tr[data-id]')){e.preventDefault();if(S.tab==='dn')viewDn(e.target.dataset.id);else openDr(e.target.dataset.id)}});
+$('#sc').onclick=closeDr;
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('#mv').hidden)closeMv();else closeDr()}});
+$('#mv').addEventListener('click',e=>{const b=e.target.closest('[data-mv]');if(!b)return;if(b.dataset.mv==='close')closeMv();else printDn()});addEventListener('resize',mdnFit);
+$('#dr').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.a==='close')closeDr();else if(b.dataset.now){$('#'+b.dataset.now).value=nowStr()}else if(b.id==='del')del(b);else if(b.dataset.a==='adddest')addDest();else if(b.dataset.a==='rmdest')rmDest(+b.dataset.i);else if(b.id==='savelists')saveLists();else if(b.id==='addseen')addSeen()});
+$('#dr').addEventListener('input',e=>{upd();if(e.target.id==='f_customer'||e.target.id==='f_custCode')acShow(e.target.dataset.k);else if(e.target.classList&&e.target.classList.contains('dcust'))acShowD(e.target)});
+$('#dr').addEventListener('keydown',e=>{const isD=e.target.classList&&e.target.classList.contains('dcust'),kk=e.target.dataset&&e.target.dataset.k;if(!isD&&kk!=='customer'&&kk!=='custCode')return;const box=isD?e.target.nextElementSibling:$('#ac_'+kk);if(!box||box.hidden)return;
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();acI=(acI+(e.key==='ArrowDown'?1:-1)+acL.length)%acL.length;[...box.children].forEach((c,i)=>c.classList.toggle('on',i===acI))}
+ else if(e.key==='Enter'){e.preventDefault();acPick(acI)}else if(e.key==='Escape'){e.stopPropagation();box.hidden=true}});
+$('#dr').addEventListener('mousedown',e=>{const o=e.target.closest('.opt');if(o){e.preventDefault();acPick(+o.dataset.i)}});
+$('#dr').addEventListener('focusout',e=>{if(e.target.id==='f_customer'||e.target.id==='f_custCode'||(e.target.classList&&e.target.classList.contains('dcust')))setTimeout(()=>document.querySelectorAll('.ac').forEach(b=>b.hidden=true),120)});
+$('#dr').addEventListener('submit',e=>{e.preventDefault();save()});
+$('#dr').addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.pid){setLoc(e.target.dataset.pid,e.target.value);return}const k=S.tab,key=e.target.dataset&&e.target.dataset.k;if(!key)return;
+ if(k==='master'&&(key==='customer'||key==='custCode')){const v=e.target.value.trim().toLowerCase();if(!v)return;const p=custPool();
+  if(key==='customer'){const m=p.filter(x=>x.n.toLowerCase()===v);if(m.length===1){e.target.value=m[0].n;const c=$('#f_custCode');if(c&&m[0].c)c.value=m[0].c;upd()}}
+  else{const m=p.filter(x=>x.c.toLowerCase()===v);if(m.length===1){e.target.value=m[0].c;const n=$('#f_customer');if(n&&!n.value.trim())n.value=m[0].n;upd()}}return}
+ if(S.editId||!AF[k]||!AF[k][key])return;const val=e.target.value;if(!val)return;
+ let src=derived(k).find(x=>x.v[key]===val);if(!src&&k==='dn')src=derived('master').find(x=>x.v[key]===val);if(!src)return;for(const t of AF[k][key]){const el=$('#f_'+t);if(el&&!el.value&&!dash(src.v[t]))el.value=src.v[t]}upd()});
+$('#ban').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='migx'){lsSet('eopl_migrated','later');renderBan()}else if(b.id==='mig')migrate()});
+/* ---------- bulk writes, migration, Excel ---------- */
+async function bulk(items,label){if(!items.length){toast('Nothing to import');return}let i=0,done=0,stop=false;
+ const set=()=>{S.busy=label+' '+done+'/'+items.length;renderHead()};set();
+ const w=async()=>{while(i<items.length&&!stop){const it=items[i++];try{await db.collection(it.k).doc(it.id).set(it.d);done++;if(done%5===0)set()}catch(e){stop=true;wfail(e)}}};
+ await Promise.all([w(),w(),w(),w()]);S.busy='';renderHead();return done}
+async function migrate(){let m=[],o=[];try{m=JSON.parse(lsGet('eopl_master')||'[]');o=JSON.parse(lsGet('eopl_ogra')||'[]')}catch(e){}
+ const now=Date.now(),mk=(k,r)=>{const d=Object.assign({},r);delete d.id;return {k,id:'m_'+String(r.id||Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g,''),d:Object.assign(d,{by:S.myId,at:now,uby:S.myId,uat:now})}};
+ const items=m.map(r=>mk('master',r)).concat(o.map(r=>mk('ogra',r)));const n=await bulk(items,'Moving');
+ if(n===items.length){lsSet('eopl_migrated','done');toast('Moved '+n+' entries to the shared records');renderBan()}}
+const MI={product:4,orderType:5,customer:6,custCode:7,supply:8,so:9,stn:10,temp:11,density:12,hsdA:13,hsdRA:15,pmgA:17,pmgRA:19,lorry:21,cap:22,carriage:23,timeOut:26,sealFrom:27,sealTo:28,sealQty:25,driver:29,cell:30,cnic:31,remarks:32,sampleQty:33,sampleTaken:34,sampleDecanted:35};
+const OI={tl:2,ptd:3,station:4,calib:5,carrier:6,qtyAmb:7,d1:9,d2:10,d3:11,d4:12,d5:13,temp:14,sg:15,o1:18,o2:19,o3:20,o4:21,o5:22,tk:23,tempR:24,sgR:25,recAmb:26,mode:34};
+const isoSerial=v=>{const d=new Date(Math.round((v-25569)*864e5));return d.getUTCFullYear()+'-'+pad(d.getUTCMonth()+1)+'-'+pad(d.getUTCDate())};
+const hm=f=>{const m=Math.round(f*1440);return pad(Math.floor(m/60)%24)+':'+pad(m%60)};
+const dateOf=v=>typeof v==='number'?isoSerial(v):(v==null?'':String(v));
+const dtOf=v=>{if(typeof v!=='number')return v==null?'':String(v);const d=Math.floor(v),f=v-d;return (d>1?isoSerial(d):'')+(f>0?(d>1?' ':'')+hm(f):'')};
+const val=v=>v==null?'':v;
+async function importWB(wb){const items=[],now=Date.now(),au={by:S.myId,at:now,uby:S.myId,uat:now};
+ const ms=wb.SheetNames.find(n=>/master/i.test(n)),os=wb.SheetNames.find(n=>/ogra/i.test(n));
+ const rowsOf=n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null});
+ if(ms)rowsOf(ms).slice(5).forEach(a=>{if(!a[4]&&!a[6])return;const r={},mo='janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(String(a[2]||'').slice(0,3).toLowerCase())/3;
+  r.date=(a[1]&&mo>=0&&a[3])?a[1]+'-'+pad(mo+1)+'-'+pad(a[3]):'';for(const k in MI)r[k]=val(a[MI[k]]);if(num(r.hsdA)===null&&num(r.pmgA)===null&&(num(r.hsdRA)!==null||num(r.pmgRA)!==null))r.orderType='Redirect';items.push({k:'master',d:Object.assign(r,au)})});
+ if(os)rowsOf(os).slice(3).forEach(a=>{if(!a[2]&&!a[1])return;const r={};r.date=dateOf(a[1]);r.decDate=dateOf(a[17]);for(const k in OI)r[k]=val(a[OI[k]]);
+  r.execTime=dtOf(a[35]);r.receipt=typeof a[36]==='number'&&a[36]<1?hm(a[36]):String(val(a[36]));items.push({k:'ogra',d:Object.assign(r,au)})});
+ const nm=items.filter(i=>i.k==='master').length,no=items.length-nm;
+ const n=await bulk(items,'Importing');if(n)toast('Imported '+nm+' dispatch and '+no+' OGRA rows. Existing entries were kept.')}
+$('#imp').onclick=()=>{$('#pop').hidden=true;$('#file').click()};
+$('#file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{importWB(XLSX.read(rd.result,{type:'array'}))}catch(err){toast('Could not read that file')}};rd.readAsArrayBuffer(f);e.target.value=''};
+$('#exp').onclick=async()=>{$('#pop').hidden=true;const wb=XLSX.utils.book_new();
+ for(const k of ['master','ogra']){const T=TABS[k],cols=[];
+  T.fields.forEach(f=>{if(k==='master'&&f.k==='date')cols.push({l:'Year',g:r=>+String(r.date).slice(0,4)||''},{l:'Month',g:r=>['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+String(r.date).slice(5,7)-1]||''},{l:'Day',g:r=>+String(r.date).slice(8,10)||''});else cols.push({l:f.l,g:r=>r[f.k]})});
+  const aoa=[['Sr No'].concat(cols.map(c=>c.l))];
+  derived(k).slice().reverse().forEach((x,i)=>aoa.push([i+1].concat(cols.map(c=>{const y=c.g(x.v);return y==null?'':y}))));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),k==='master'?'Master Rec':'OGRA Physical Reporting')}
+{const has=v=>v!==''&&v!=null,aoa=[['Sr No'].concat(DNF.map(f=>f.l),['Destination','Sale Order No.','Customer Name-Code','Customer Address','Chamber #','Product','Ref Dip','Product Dip','Quantity'])];let n=0;
+  derived('dn').slice().reverse().forEach(x=>{n++;const base=[n].concat(DNF.map(f=>x.v[f.k]==null?'':x.v[f.k])),ds=x.v.dests||[];if(!ds.length)aoa.push(base);
+   ds.forEach((d,di)=>{const ls=(d.lines||[]).map((l,j)=>[l,j]).filter(a=>a[0].prod||has(a[0].ref)||has(a[0].dip)||has(a[0].qty));
+    if(!ls.length)aoa.push(base.concat([di+1,d.so||'',d.cust||'',d.addr||'']));ls.forEach(a=>aoa.push(base.concat([di+1,d.so||'',d.cust||'',d.addr||'',a[1]+1,a[0].prod||'',a[0].ref,a[0].dip,a[0].qty])))})});
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'Manual Delivery Note')}
+ if(!DL){toast('Export is not available in this view');return}
+ try{await DL.save({filename:'Dispatch_Records.xlsx',data:XLSX.write(wb,{bookType:'xlsx',type:'array'})})}catch(e){if(e&&e.code!=='declined')toast('Export failed')}};
+/* ---------- start ---------- */
+async function init(){const C=window.claude;S.tab=fromHash();
+ render();
+ try{DL=C?await C.use('downloads'):null}catch(e){}
+ try{U=C?await C.use('user'):null}catch(e){}
+ try{db=C?await C.use('db'):null}catch(e){}
+ if(U){try{S.me=await U.me();S.myId=S.me.id;S.owner=S.me.isOwner;S.edit=S.me.canEdit;S.cw=await U.can('data.write')}catch(e){}}
+ if(!db){S.nodb=true;render();return}
+ S.tm=setTimeout(()=>{S.slow=true;refresh()},10000);
+ sub('master');sub('ogra');sub('dn');
+ const lst=(p,fn)=>{try{db.doc(p).onSnapshot(s=>{const d=s.exists?s.data():null;fn(d&&Array.isArray(d.items)?d.items:[],d)},()=>{})}catch(e){}};
+ lst('lists/customers',(a,d)=>{S.custDoc=!!d;S.cust=a.filter(x=>x&&x.n).map(x=>({n:String(x.n),c:String(x.c||''),a:String(x.a||'')}))});
+ lst('lists/supply',(a,d)=>{S.supDoc=!!d;S.sup=a.map(String).filter(Boolean)});
+ if(S.myId){try{db.doc('assign/'+S.myId).onSnapshot(x=>{const d=x.exists?x.data():null;S.myLoc=d&&d.loc?String(d.loc):'';S.locLoaded=true;refresh()},()=>{S.locLoaded=true;refresh()})}catch(e){}
+  try{db.doc('people/'+S.myId).get().then(x=>{if(!x.exists&&canWrite())return db.doc('people/'+S.myId).set({at:Date.now()})}).catch(()=>{})}catch(e){}}
+ if(S.edit||S.owner){try{db.collection('people').onSnapshot(sn=>{S.people=sn.docs.map(d=>d.id);refreshTeam()},()=>{})}catch(e){}
+  try{db.collection('assign').onSnapshot(sn=>{const m={};sn.docs.forEach(d=>{const x=d.data();if(x&&x.loc)m[d.id]=String(x.loc)});S.assign=m;refreshTeam()},()=>{})}catch(e){}}
+ render()}
+init();
+})();
+</script>
+
+</html>
