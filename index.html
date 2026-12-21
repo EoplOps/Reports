@@ -273,7 +273,7 @@ const N={t:'num'},C={c:1,t:'num'};
 const CARR=['Ak Star Company',"Buyer's Own Fleet",'Fuel Tech Private','MA Awan Company','Marhaba Afridi Enterprises','Pearl Logistics','Shakoor & CO','Swift Transport Network','Yadgar Carriage'];
 const MASTER=[F('date','Date','Dispatch',{t:'date'}),F('product','Product','Dispatch',{t:'sel',o:['HSD','PMG']}),F('orderType','Order type','Dispatch',{t:'sel',o:['Sale','Transfer','Redirect']}),F('customer','Customer / destination','Dispatch'),F('custCode','Customer code','Dispatch',{dl:1}),F('supply','Supply point','Dispatch',{dl:1}),F('so','SO no','Dispatch'),F('deliveryNote','Delivery Note No.','Dispatch'),F('stn','GST & STN','Dispatch'),F('loadingSlip','Loading Slip No.','Dispatch'),
 F('temp','Temp (°F)','Quantity',N),F('density','Density','Quantity',N),F('hsdA','HSD amb','Quantity',N),F('hsd85','HSD 85°F','Quantity',C),F('hsdRA','HSD redirect amb','Quantity',N),F('hsdR85','HSD redirect 85°F','Quantity',C),F('pmgA','PMG amb','Quantity',N),F('pmg85','PMG 85°F','Quantity',C),F('pmgRA','PMG redirect amb','Quantity',N),F('pmgR85','PMG redirect 85°F','Quantity',C),
-F('lorry','Tank lorry','Vehicle and seals',{dl:1}),F('cap','TL capacity','Vehicle and seals'),F('carriage','Carriage','Vehicle and seals',{t:'sel',o:CARR}),F('sealFrom','Seals from','Vehicle and seals',N),F('sealTo','Seals to','Vehicle and seals',N),F('sealQty','Seals QTY','Vehicle and seals',N),F('timeOut','Time out','Vehicle and seals'),
+F('lorry','Tank lorry','Vehicle and seals',{dl:1}),F('cap','TL capacity','Vehicle and seals'),F('carriage','Carriage','Vehicle and seals',{t:'sel',o:CARR}),F('sealFrom','Seals from','Vehicle and seals'),F('sealTo','Seals to','Vehicle and seals'),F('sealQty','Seals QTY','Vehicle and seals'),F('timeOut','Time out','Vehicle and seals'),
 F('driver','Driver name','Driver and sample',{dl:1}),F('cell','Driver cell no','Driver and sample'),F('cnic','CNIC','Driver and sample'),F('remarks','Remarks','Driver and sample'),F('sampleQty','Sample qty (litre)','Driver and sample'),F('sampleTaken','Sample no (taken)','Driver and sample'),F('sampleDecanted','Sample no (decanted)','Driver and sample')];
 const OGRA=[F('date','Filling date','Dispatch',{t:'date'}),F('tl','T / L no.','Dispatch',{dl:1}),F('ptd','PTD no.','Dispatch'),F('station','Filling station','Dispatch',{t:'sel',o:['AL-RAHIM-65','Cnergyico-22','EOPL-PRL-82','HTL-66','MEHMOOD-KOT-57','NRL-29','PMC-134','PRL-77']}),F('calib','Calibration','Dispatch'),F('carrier','Carriage contractor','Dispatch',{t:'sel',o:CARR}),
 ...[1,2,3,4,5].map(i=>F('cap'+i,'Chamber '+i+' capacity','Chamber capacity (ltrs)',N)),...[1,2,3,4,5].map(i=>F('d'+i,'Dip '+i,'Dips as per dip chart',N)),F('temp','Temp (°F)','Dispatch conditions',N),F('sg','S.G','Dispatch conditions',N),F('qtyAmb','Qty amb (ltrs)','Dispatch conditions',N),F('qty85','Qty 85°F (ltrs)','Dispatch conditions',C),
@@ -283,10 +283,10 @@ F('mode','Execution mode','Execution'),F('execTime','Execution time','Execution'
 const QS={hsdA:['HSD',0],hsd85:['HSD',0],hsdRA:['HSD',1],hsdR85:['HSD',1],pmgA:['PMG',0],pmg85:['PMG',0],pmgRA:['PMG',1],pmgR85:['PMG',1]};
 const cM=r=>{const o={hsd85:null,hsdR85:null,pmg85:null,pmgR85:null},pf=r.product==='HSD'?'hsd':r.product==='PMG'?'pmg':'',rd=r.orderType==='Redirect';
  if(pf&&r.orderType)o[pf+(rd?'R85':'85')]=v85(r[pf+(rd?'RA':'A')],r.temp,r.density);return o};
-const DNF=[F('date','Date','Delivery Note',{t:'date'}),F('supply','Supply Point','Delivery Note',{dl:1}),
+const DNF=[F('date','Date','Delivery Note',{t:'date'}),F('supply','Supply Point','Delivery Note',{dl:1}),F('stn','STN No.','Delivery Note',{dl:1}),
 F('lorry','Tank Lorry No.','Vehicle and seals',{dl:1}),F('cap','TL Capacity','Vehicle and seals'),F('dipNo','Dip Chart No.','Vehicle and seals'),F('dipExp','Dip Chart Expiry','Vehicle and seals',{t:'date'}),F('carriage','Carriage','Vehicle and seals',{t:'sel',o:CARR}),
 F('temp','Temp (°F)','Product conditions',N),F('density','Density','Product conditions',N),
-F('sealFrom','Seals From','Seals',N),F('sealTo','Seals To','Seals',N),F('sealQty','Total Seals','Seals',N),
+F('sealFrom','Seals From','Seals'),F('sealTo','Seals To','Seals'),F('sealQty','Total Seals','Seals'),
 F('driver','Driver Name','Driver',{dl:1}),F('cnic','Driver CNIC','Driver'),F('cell','Driver Mobile No.','Driver')];
 const blankDest=()=>({so:'',cust:'',addr:'',lines:[1,2,3,4,5].map(()=>({prod:'',ref:'',dip:'',qty:''}))});
 const cD=r=>{const ds=Array.isArray(r.dests)?r.dests:[];let tot=0,hsd=0,pmg=0;ds.forEach(d=>(d.lines||[]).forEach(l=>{const q=num(l.qty)||0;tot+=q;if(l.prod==='HSD')hsd+=q;else if(l.prod==='PMG')pmg+=q}));return {qtyTotal:tot,qtyHSD:hsd,qtyPMG:pmg,nDest:ds.length,soList:[...new Set(ds.map(d=>String(d.so||'').trim()).filter(Boolean).concat(r.so&&!ds.some(d=>d.so)?[String(r.so)]:[]))].join(', ')}};
@@ -302,8 +302,11 @@ const cO=r=>{let cs=0,rs=0,any=false,got=false;
 const pad=n=>String(n).padStart(2,'0');
 const nowStr=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
 const STF=[F('date','Received Date','Receipt',{t:'date'}),F('product','Product','Receipt',{t:'sel',o:['HSD','PMG','RON 95']}),F('via','Received Through','Receipt',{t:'sel',o:['Pipe Line','Tank Lorry']}),F('supply','Received At','Receipt',{dl:1}),
-F('tl','TL No.','Tank Lorry',{dl:1,w:'Tank Lorry'}),F('cap','Capacity','Tank Lorry',{w:'Tank Lorry'}),F('carriage','Carriage','Tank Lorry',{t:'sel',o:CARR,w:'Tank Lorry'}),F('stn','Dispatch STN No.','Tank Lorry',{w:'Tank Lorry'}),F('dDate','Dispatch Date','Tank Lorry',{t:'date',w:'Tank Lorry'}),F('dFrom','Dispatched From','Tank Lorry',{t:'sel',o:()=>getSup(),w:'Tank Lorry'}),F('dTemp','Dispatch Temp (°F)','Tank Lorry',{t:'num',w:'Tank Lorry'}),F('dDensity','Dispatch Density','Tank Lorry',{t:'num',w:'Tank Lorry'}),
+F('tl','TL No.','Tank Lorry',{dl:1,w:'Tank Lorry'}),F('cap','Capacity','Tank Lorry',{w:'Tank Lorry'}),F('carriage','Carriage','Tank Lorry',{t:'sel',o:CARR,w:'Tank Lorry'}),F('stn','Dispatch STN No.','Tank Lorry',{w:'Tank Lorry'}),F('dDate','Dispatch Date','Tank Lorry',{t:'date',w:'Tank Lorry'}),F('dFrom','Dispatched From','Tank Lorry',{t:'sel',o:()=>getSup(),w:'Tank Lorry'}),F('dTemp','Dispatch Temp (°F)','Tank Lorry',{t:'num',w:'Tank Lorry'}),F('dDensity','Dispatch Density','Tank Lorry',{t:'num',w:'Tank Lorry'}),F('dipNo','Dip Chart No.','Tank Lorry',{w:'Tank Lorry'}),F('dipExp','Dip Chart Expiry','Tank Lorry',{t:'date',w:'Tank Lorry'}),
 F('_ch','Chamber Dips','Chamber Dips',{ch:1,w:'Tank Lorry'}),
+F('sealQty','Total Seals','Seals',{w:'Tank Lorry'}),F('sealFrom','Seals From','Seals',{w:'Tank Lorry'}),F('sealTo','Seals To','Seals',{w:'Tank Lorry'}),
+F('driver','Driver Name','Driver',{w:'Tank Lorry'}),F('cnic','Driver CNIC','Driver',{w:'Tank Lorry'}),F('cell','Driver Mobile No.','Driver',{w:'Tank Lorry'}),
+
 F('qtyNat','Quantity Natural','Quantity',{t:'num',w:'*'}),F('qty85','Quantity 85°F','Quantity',{t:'num',w:'*'})];
 const cS=r=>({qNat:num(r.qtyNat)||0,q85:num(r.qty85)||0});
 const TABS={master:{name:'Daily Dispatch',noun:'dispatch',fields:MASTER,calc:cM,def:()=>({date:nowStr().slice(0,10),product:'HSD',orderType:'Sale',supply:S.myLoc||''})},
@@ -418,7 +421,7 @@ function cardS(x,i){const v=x.v,tk=v.via==='Tank Lorry',meta=[];
 function cardD(x,i){const v=x.v,ds=Array.isArray(v.dests)?v.dests:[];
  const prods=[...new Set(ds.flatMap(d=>(d.lines||[]).filter(q=>num(q.qty)).map(q=>q.prod)).filter(Boolean))];
  const dl=ds.map(d=>({c:d.cust||'No customer',q:(d.lines||[]).reduce((a,q)=>a+(num(q.qty)||0),0)}));
- const meta=[];if(!dash(v.carriage))meta.push(esc(v.carriage));if(!dash(v.driver))meta.push(esc(v.driver));if(num(v.sealQty))meta.push(esc(v.sealQty)+' seals');
+ const meta=[];if(!dash(v.carriage))meta.push(esc(v.carriage));if(!dash(v.driver))meta.push(esc(v.driver));if(!dash(v.sealQty))meta.push(esc(v.sealQty)+' seals');
  return '<article class="card" tabindex="0" role="button" data-id="'+esc(x.r.id)+'" style="--i:'+Math.min(i,14)+'"><div class="ct">'+prods.map(p=>'<span class="pill '+(p==='HSD'?'hsd':'pmg')+'">'+esc(p)+'</span>').join('')+(v.soList?'<span class="pill">SO '+esc(v.soList)+'</span>':'')+'<span class="sp"></span>'+(!dash(v.supply)?'<span class="mono">'+esc(v.supply)+'</span>':'')+'</div>'
  +'<h3>'+esc(dash(v.lorry)?'Delivery note':v.lorry)+'</h3>'
  +'<div class="q"><b>'+fmt(v.qtyTotal)+'</b><i>L loaded'+(num(v.cap)?' of '+fmt(num(v.cap)):'')+'</i></div>'
@@ -534,12 +537,14 @@ const stnLoc=(nm,list)=>{const n=stnNorm(nm);if(!n)return '';const base=x=>stnNo
 const normProd=t=>{const ps=String(t).toUpperCase();return /HSD|DIESEL/.test(ps)?'HSD':/PMG|PETROL|MOGAS/.test(ps)?'PMG':/RON\s*-?\s*95/.test(ps)?'RON 95':''};
 function parseStn(items,ctx){
  const warn=[],lbl=t=>t.replace(/\s*:\s*$/,'');
- const rowVal=label=>{const l=items.find(i=>lbl(i.s)===label);if(!l)return '';return items.filter(i=>i!==l&&Math.abs(i.y-l.y)<=4&&i.x>l.x+l.w-1).sort((a,b)=>a.x-b.x).map(i=>i.s).join(' ').trim()};
+ const rowVal=(label,one)=>{const l=items.find(i=>typeof label==='string'?lbl(i.s)===label:label.test(lbl(i.s)));if(!l)return '';return items.filter(i=>i!==l&&Math.abs(i.y-l.y)<=4&&i.x>l.x+l.w-1).sort((a,b)=>a.x-b.x).slice(0,one?1:99).map(i=>i.s).join(' ').trim()};
  const stnRaw=rowVal('STN #');
  if(!stnRaw&&!items.some(i=>/Stock Transfer Note/i.test(i.s)))return {ok:false};
- const f={},mon='janfebmaraprmayjunjulaugsepoctnovdec',dm=/^(\d{1,2})-([A-Za-z]{3})[A-Za-z]*-(\d{2,4})$/.exec(rowVal('STN Date'));
+ const f={},mon='janfebmaraprmayjunjulaugsepoctnovdec',pdt=t=>{const m=/^(\d{1,2})-([A-Za-z]{3})[A-Za-z]*-(\d{2,4})$/.exec(t||'');if(!m)return '';const mi=mon.indexOf(m[2].toLowerCase())/3;if(mi<0||mi%1)return '';const y=m[3].length===2?2000+ +m[3]:+m[3];return y+'-'+String(mi+1).padStart(2,'0')+'-'+String(+m[1]).padStart(2,'0')};
  f.stn=stnRaw.replace(/[^\dA-Za-z-]/g,'');
- if(dm){const mi=mon.indexOf(dm[2].toLowerCase())/3;if(mi>=0){const y=dm[3].length===2?2000+ +dm[3]:+dm[3];f.dDate=y+'-'+String(mi+1).padStart(2,'0')+'-'+String(+dm[1]).padStart(2,'0')}}
+ const dd=pdt(rowVal('STN Date'));if(dd)f.dDate=dd;
+ const cal=rowVal('Calibration').replace(/\s+/g,'');if(cal)f.dipNo=cal;const ce=pdt(rowVal('Calibration Expiry'));if(ce)f.dipExp=ce;
+ const sq=rowVal('Seals Numbers',1),sf=rowVal('Seals From',1),st=rowVal('Seals To',1),dn=rowVal('Driver Name',1),cn=rowVal(/^C\.?\s?N\.?\s?I\.?\s?C/i,1);if(sq)f.sealQty=sq;if(sf)f.sealFrom=sf;if(st)f.sealTo=st;if(dn&&!/driver|signature|acknowledg|location/i.test(dn))f.driver=dn;if(cn&&!/driver|signature|acknowledg|location/i.test(cn))f.cnic=cn;
  const car=rowVal('Carriage Name');if(car){const m=ctx.carr.find(c=>stnNorm(c)===stnNorm(car));f.carriage=m||car}
  const veh=rowVal('Vehicle No');if(veh){const m=ctx.lorries.find(l=>stnNorm(l)===stnNorm(veh));f.tl=m||veh.toUpperCase().replace(/^([A-Z]+)[\s-]*(\d+)$/,'$1-$2')}
  const cap=rowVal('Capacity').replace(/,/g,'');if(cap&&!isNaN(+cap))f.cap=+cap;
@@ -571,12 +576,24 @@ async function importStn(file){if(!file)return;const btn=document.querySelector(
   const r=parseStn(items,{sup:getSup(),carr:CARR,lorries:[...lor]});
   if(!r.ok){toast('That file does not look like a Stock Transfer Note.');return}
   const f=r.f,set=(k,v)=>{if(v==null||v==='')return;const el=$('#f_'+k);if(!el)return;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.text===String(v)))el.appendChild(Object.assign(document.createElement('option'),{textContent:String(v)}));el.value=String(v)};
-  set('via','Tank Lorry');['product','tl','cap','carriage','stn','dDate','dFrom','dTemp','dDensity','qtyNat','qty85','supply'].forEach(k=>set(k,f[k]));
+  set('via','Tank Lorry');['product','tl','cap','carriage','stn','dDate','dFrom','dTemp','dDensity','dipNo','dipExp','sealQty','sealFrom','sealTo','driver','cnic','qtyNat','qty85','supply'].forEach(k=>set(k,f[k]));
   if(f.chambers){document.querySelectorAll('#chs .ltr').forEach((r,j)=>{const c=f.chambers.find(x=>x.ch===j+1)||{};r.querySelector('.dprod').value=c.prod||'';r.querySelector('.dref').value=c.ref===''||c.ref==null?'':c.ref;r.querySelector('.ddip').value=c.dip===''||c.dip==null?'':c.dip;r.querySelector('.dqty').value=c.qty===''||c.qty==null?'':c.qty})}upd();
   const dup=f.stn?derived('stock').find(x=>String(x.v.stn)===String(f.stn)&&x.r.id!==S.editId):null;
   toast(dup?'STN '+f.stn+' is already recorded (received '+fD(dup.v.date)+'). Check before saving.':r.warn.length?r.warn[0]:'STN '+(f.stn||'')+' read. Check the details, then press Save.')}
  catch(e){toast('Could not read that PDF. Check your connection and try again.')}
  finally{if(btn){btn.disabled=false;btn.textContent='Upload STN'}}}
+/* ---------- Manual DN: fetch from a received STN ---------- */
+function stnToDn(val){const q=stnNorm(val);if(!q)return;
+ const hit=derived('stock').filter(x=>x.v.via==='Tank Lorry'&&stnNorm(x.v.stn)===q).sort((a,b)=>(b.r.at||0)-(a.r.at||0))[0];
+ if(!hit){toast('STN '+val+' is not in Stock In yet. Upload it there first, or fill the details by hand.');return}
+ const v=hit.v,map={lorry:'tl',cap:'cap',carriage:'carriage',dipNo:'dipNo',dipExp:'dipExp',temp:'dTemp',density:'dDensity',sealFrom:'sealFrom',sealTo:'sealTo',sealQty:'sealQty',driver:'driver',cnic:'cnic',cell:'cell'},got=[];
+ for(const k in map){const x=v[map[k]];if(dash(x))continue;const el=$('#f_'+k);if(!el)continue;if(el.tagName==='SELECT'&&![...el.options].some(o=>o.text===String(x)))el.appendChild(Object.assign(document.createElement('option'),{textContent:String(x)}));el.value=String(x);got.push(k)}
+ if(dash(v.cell)&&!dash(v.driver)){const d=derived('dn').concat(derived('master')).find(y=>y.v.driver===v.driver&&!dash(y.v.cell));const c=$('#f_cell');if(d&&c&&!c.value)c.value=d.v.cell}
+ const chs=Array.isArray(hit.r.chambers)?hit.r.chambers:[];let n=0;
+ if(chs.length){const ds=collectDests();if(!ds.length)ds.push(blankDest());
+  chs.forEach(c=>{const j=+c.ch-1;if(!(j>=0&&j<5))return;let di=ds.findIndex(d=>{const l=(d.lines||[])[j]||{};return l.prod||l.ref!==''||l.dip!==''||l.qty!==''});if(di<0)di=0;
+   ds[di].lines[j]={prod:c.prod||'',ref:c.ref==null?'':c.ref,dip:c.dip==null?'':c.dip,qty:c.qty==null?'':c.qty};n++});reDests(ds)}
+ upd();toast('STN '+v.stn+' found ('+(v.tl||'lorry')+'). '+(n?n+' chambers filled in Destination 1 unless already used. ':'')+'Check the details, then press Save.')}
 /* ---------- Stock In: chamber dips ---------- */
 function chambersHTML(row,ro){const L=Array.isArray(row.chambers)?row.chambers:[],dis=ro?' disabled':'';let rows='';
  for(let j=0;j<5;j++){const q=L.find(c=>+c.ch===j+1)||{},n=(c,v,lb)=>'<input class="'+c+'" type="number" step="any" inputmode="decimal" aria-label="'+lb+', chamber '+(j+1)+'" value="'+esc(v??'')+'"'+dis+'>';
@@ -604,7 +621,7 @@ function addDest(){const ds=collectDests();if(ds.length>=5){toast('A delivery no
 function rmDest(i){const ds=collectDests();ds.splice(i,1);if(!ds.length)ds.push(blankDest());reDests(ds)}
 function lastAddr(c){const k=c.toLowerCase();for(const x of derived('dn'))for(const d of (x.v.dests||[]))if(d.cust&&d.cust.toLowerCase()===k&&d.addr)return d.addr;return ''}
 function dlOpts(k){let h='';for(const f of TABS[k].fields)if(f.dl){let vals=[...new Set(derived(k).map(x=>x.v[f.k]).filter(v=>!dash(v)).map(String))];
-  if(f.k==='supply')vals=[...new Set(getSup().concat(vals))];if(k==='stock'&&f.k==='tl')vals=[...new Set(vals.concat(derived('master').concat(derived('dn')).map(x=>x.v.lorry).filter(v=>!dash(v)).map(String)))];if(k==='dn'&&(f.k==='lorry'||f.k==='driver'))vals=[...new Set(vals.concat(derived('master').map(x=>x.v[f.k]).filter(v=>!dash(v)).map(String)))];if(f.k==='custCode')vals=[...new Set(S.cust.map(c=>c.c).filter(Boolean).concat(vals))];vals=vals.slice(0,500);h+='<datalist id="dl_'+f.k+'">'+vals.map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>'}return h}
+  if(f.k==='supply')vals=[...new Set(getSup().concat(vals))];if(k==='stock'&&f.k==='tl')vals=[...new Set(vals.concat(derived('master').concat(derived('dn')).map(x=>x.v.lorry).filter(v=>!dash(v)).map(String)))];if(k==='dn'&&(f.k==='lorry'||f.k==='driver'))vals=[...new Set(vals.concat(derived('master').map(x=>x.v[f.k]).filter(v=>!dash(v)).map(String)))];if(k==='dn'&&f.k==='stn')vals=[...new Set(derived('stock').filter(x=>x.v.via==='Tank Lorry'&&!dash(x.v.stn)).map(x=>String(x.v.stn)))];if(f.k==='custCode')vals=[...new Set(S.cust.map(c=>c.c).filter(Boolean).concat(vals))];vals=vals.slice(0,500);h+='<datalist id="dl_'+f.k+'">'+vals.map(v=>'<option value="'+esc(v)+'">').join('')+'</datalist>'}return h}
 function formHTML(k,row,ro){const T=TABS[k];let h='',g=null;
  for(const f of T.fields){if(f.g!==g){if(g!==null)h+='</div></section>';h+='<section class="fs"'+(f.w?' data-when="'+esc(f.w)+'"':'')+'><h4>'+esc(f.g)+'</h4>'+(S.tab==='stock'&&f.g==='Tank Lorry'&&!ro?'<div class="stnrow"><button type="button" class="b" data-a="stn">Upload STN</button><span class="sub">Fills this form from a Stock Transfer Note PDF</span><input type="file" id="stnfile" accept="application/pdf,.pdf" hidden></div>':'')+'<div class="g">';g=f.g}
   if(f.ch){h+='<div class="wide">'+chambersHTML(row,ro)+'</div>';continue}
@@ -711,6 +728,7 @@ $('#dr').addEventListener('mousedown',e=>{const o=e.target.closest('.opt');if(o)
 $('#dr').addEventListener('focusout',e=>{if(e.target.id==='f_customer'||e.target.id==='f_custCode'||(e.target.classList&&e.target.classList.contains('dcust')))setTimeout(()=>document.querySelectorAll('.ac').forEach(b=>b.hidden=true),120)});
 $('#dr').addEventListener('submit',e=>{e.preventDefault();save()});
 $('#dr').addEventListener('change',e=>{if(e.target.id==='stnfile'){importStn(e.target.files[0]);e.target.value='';return}if(e.target.dataset&&e.target.dataset.pid){setLoc(e.target.dataset.pid,e.target.value);return}const k=S.tab,key=e.target.dataset&&e.target.dataset.k;if(!key)return;
+ if(k==='dn'&&key==='stn'){stnToDn(e.target.value);return}
  if(k==='master'&&(key==='customer'||key==='custCode')){const v=e.target.value.trim().toLowerCase();if(!v)return;const p=custPool();
   if(key==='customer'){const m=p.filter(x=>x.n.toLowerCase()===v);if(m.length===1){e.target.value=m[0].n;const c=$('#f_custCode');if(c&&m[0].c)c.value=m[0].c;upd()}}
   else{const m=p.filter(x=>x.c.toLowerCase()===v);if(m.length===1){e.target.value=m[0].c;const n=$('#f_customer');if(n&&!n.value.trim())n.value=m[0].n;upd()}}return}
